@@ -17,7 +17,7 @@ import 'features/profile/screens/profile_screen.dart';
 
 import 'core/theme/theme_provider.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
   // Set system UI style (transparent status bar with dark icons)
@@ -28,20 +28,27 @@ void main() {
     ),
   );
 
-  // Run app immediately to prevent black screen on startup
+  // Initialize Firebase before runApp so AuthGateScreen never races with Firebase.apps
+  try {
+    await Firebase.initializeApp().timeout(const Duration(seconds: 3));
+  } catch (e) {
+    debugPrint('Firebase initialization skipped/failed: $e');
+  }
+
   runApp(
     const ProviderScope(
       child: BudgetPlannerApp(),
     ),
   );
 
-  // Initialize Firebase and notifications asynchronously in the background
+  // Initialize notifications asynchronously in the background
   Future.microtask(() async {
     try {
-      await Firebase.initializeApp().timeout(const Duration(seconds: 3));
-      await NotificationService().initialize().timeout(const Duration(seconds: 3));
+      if (Firebase.apps.isNotEmpty) {
+        await NotificationService().initialize().timeout(const Duration(seconds: 3));
+      }
     } catch (e) {
-      debugPrint('Firebase/Notification background initialization skipped/failed: $e');
+      debugPrint('Notification background initialization skipped/failed: $e');
     }
   });
 }

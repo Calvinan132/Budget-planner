@@ -178,6 +178,37 @@ class AppTheme {
           ),
         ),
       ),
+      outlinedButtonTheme: OutlinedButtonThemeData(
+        style: OutlinedButton.styleFrom(
+          foregroundColor: AppColors.accentMint,
+          minimumSize: const Size(double.infinity, 48),
+          side: const BorderSide(color: AppColors.accentMint, width: 1.2),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+          ),
+          textStyle: GoogleFonts.inter(
+            fontSize: 15,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ),
+      floatingActionButtonTheme: const FloatingActionButtonThemeData(
+        backgroundColor: AppColors.primary,
+        foregroundColor: Colors.white,
+        elevation: 4,
+        shape: CircleBorder(),
+      ),
+      dialogTheme: const DialogThemeData(
+        backgroundColor: AppColors.darkCardBackground,
+        surfaceTintColor: Colors.transparent,
+      ),
+      bottomSheetTheme: const BottomSheetThemeData(
+        backgroundColor: AppColors.darkCardBackground,
+        surfaceTintColor: Colors.transparent,
+      ),
+      dividerTheme: const DividerThemeData(
+        color: AppColors.darkBorder,
+      ),
       bottomNavigationBarTheme: BottomNavigationBarThemeData(
         backgroundColor: AppColors.darkCardBackground,
         selectedItemColor: AppColors.accentMint,
@@ -189,4 +220,26 @@ class AppTheme {
       ),
     );
   }
+}
+
+/// Extension tiện lợi để mọi màn hình tự động thích ứng Light / Dark Mode.
+extension AppThemeColors on BuildContext {
+  bool get isDark => Theme.of(this).brightness == Brightness.dark;
+
+  Color get scaffoldBg =>
+      isDark ? AppColors.darkScaffoldBackground : AppColors.scaffoldBackground;
+  Color get cardBg =>
+      isDark ? AppColors.darkCardBackground : AppColors.cardBackground;
+  Color get subtleSurface =>
+      isDark ? const Color(0xFF262626) : const Color(0xFFF8FAFC);
+  Color get inputBg =>
+      isDark ? AppColors.darkInputBackground : AppColors.inputBackground;
+  Color get borderCol => isDark ? AppColors.darkBorder : AppColors.borderLight;
+  Color get textPrimary =>
+      isDark ? AppColors.darkTextPrimary : AppColors.textPrimary;
+  Color get textSecondary =>
+      isDark ? AppColors.darkTextSecondary : AppColors.textSecondary;
+  Color get brandText => isDark ? AppColors.accentMint : AppColors.primaryDark;
+  Color get softPrimaryBg =>
+      isDark ? AppColors.primary.withValues(alpha: 0.18) : const Color(0xFFE8F5E9);
 }

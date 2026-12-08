@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_text_styles.dart';
+import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/currency_formatter.dart';
 import '../../../models/daily_expense_model.dart';
 
@@ -9,7 +10,7 @@ class ExpandableExpenseCard extends StatefulWidget {
   final DailyExpenseModel expense;
   final Function(String status) onStatusChange;
 
-  /// Chi dung cho khoan chi phat sinh (isUnexpected): mo sheet Sua / Xoa.
+  /// Chỉ dùng cho khoản chi phát sinh (isUnexpected): mở sheet Sửa / Xóa.
   final VoidCallback? onEdit;
   final VoidCallback? onDelete;
 
@@ -45,24 +46,10 @@ class _ExpandableExpenseCardState extends State<ExpandableExpenseCard> {
 
     // 2. Chờ animation hoàn thành rồi mới gọi callback
     await Future.delayed(const Duration(milliseconds: 320));
+    if (!mounted) return;
 
-    // 3. Notify parent — triggers Riverpod state update & removes from list
+    // 3. Notify parent — triggers Riverpod state update
     widget.onStatusChange(status);
-  }
-
-  IconData _getCategoryIcon(String category) {
-    switch (category.toLowerCase()) {
-      case 'food':
-        return Icons.restaurant_rounded;
-      case 'coffee':
-        return Icons.local_cafe_rounded;
-      case 'transport':
-        return Icons.directions_bus_rounded;
-      case 'unexpected':
-        return Icons.add_circle_outline_rounded;
-      default:
-        return Icons.shopping_bag_rounded;
-    }
   }
 
   Color _getStatusColor(String status) {
@@ -95,7 +82,7 @@ class _ExpandableExpenseCardState extends State<ExpandableExpenseCard> {
           ),
           const SizedBox(width: 4),
           Text(
-            isCompleted ? 'Da tieu' : 'Khong tieu',
+            isCompleted ? 'Đã tiêu' : 'Không tiêu',
             style: TextStyle(
               fontSize: 11,
               fontWeight: FontWeight.w600,
@@ -122,21 +109,27 @@ class _ExpandableExpenseCardState extends State<ExpandableExpenseCard> {
   }
 
   Widget _buildCard(BuildContext context, String status, bool isDone) {
+    final cat = widget.expense.categoryInfo;
+
     return AnimatedContainer(
       duration: const Duration(milliseconds: 200),
       margin: const EdgeInsets.only(bottom: 12.0),
       decoration: BoxDecoration(
-        color: isDone ? _getStatusColor(status) : Colors.white,
+        color: isDone
+            ? (context.isDark ? context.softPrimaryBg : _getStatusColor(status))
+            : context.cardBg,
         borderRadius: BorderRadius.circular(20),
         border: Border.all(
           color: isDone
-              ? (status == 'completed' ? const Color(0xFFBBF7D0) : const Color(0xFFD1D5DB))
-              : AppColors.borderLight,
+              ? (status == 'completed'
+                  ? (context.isDark ? AppColors.primary.withValues(alpha: 0.5) : const Color(0xFFBBF7D0))
+                  : context.borderCol)
+              : context.borderCol,
           width: 0.8,
         ),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.03),
+            color: Colors.black.withValues(alpha: context.isDark ? 0.2 : 0.03),
             blurRadius: 8,
             offset: const Offset(0, 2),
           ),
@@ -158,44 +151,43 @@ class _ExpandableExpenseCardState extends State<ExpandableExpenseCard> {
               children: [
                 Row(
                   children: [
-                    // Icon badge
+                    // Dynamic Category Icon badge
                     Container(
                       width: 44,
                       height: 44,
                       decoration: BoxDecoration(
                         color: widget.expense.isUnexpected
                             ? const Color(0xFFFFEDD5)
-                            : (status == 'completed'
-                                ? const Color(0xFFD1FAE5)
-                                : status == 'skipped'
-                                    ? const Color(0xFFE5E7EB)
-                                    : const Color(0xFFD1FAE5)),
+                            : (status == 'skipped'
+                                ? const Color(0xFFE5E7EB)
+                                : cat.backgroundColor),
                         shape: BoxShape.circle,
                       ),
                       child: Icon(
-                        _getCategoryIcon(widget.expense.category),
+                        widget.expense.isUnexpected ? Icons.add_circle_outline_rounded : cat.icon,
                         color: widget.expense.isUnexpected
                             ? AppColors.orangeTag
-                            : (status == 'skipped' ? AppColors.textSecondary : AppColors.primaryDark),
+                            : (status == 'skipped' ? AppColors.textSecondary : cat.color),
                         size: 22,
                       ),
                     ),
                     const SizedBox(width: 14),
 
-                    // Name & Short Amount
+                    // Name & Short Amount & Category Tag
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
                             widget.expense.name,
-                            style: AppTextStyles.bodyLarge(color: AppColors.textPrimary).copyWith(
+                            style: AppTextStyles.bodyLarge(color: context.textPrimary).copyWith(
                               fontWeight: FontWeight.bold,
                               fontSize: 16,
                               decoration: status == 'skipped' ? TextDecoration.lineThrough : null,
                               decorationColor: AppColors.textSecondary,
                             ),
                           ),
+                          const SizedBox(height: 3),
                           Row(
                             children: [
                               Text(
@@ -205,6 +197,22 @@ class _ExpandableExpenseCardState extends State<ExpandableExpenseCard> {
                                 ),
                               ),
                               const SizedBox(width: 8),
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: cat.backgroundColor,
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                                child: Text(
+                                  cat.name,
+                                  style: TextStyle(
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.bold,
+                                    color: cat.color,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 6),
                               _buildStatusBadge(status),
                             ],
                           ),
@@ -225,7 +233,7 @@ class _ExpandableExpenseCardState extends State<ExpandableExpenseCard> {
                 if (_isExpanded) ...[
                   const SizedBox(height: 16),
                   if (widget.expense.isUnexpected)
-                    // Khoan chi phat sinh: cho phep Sua / Xoa (khong phai check-in)
+                    // Khoản chi phát sinh: cho phép Sửa / Xóa
                     Row(
                       children: [
                         Expanded(
@@ -248,7 +256,7 @@ class _ExpandableExpenseCardState extends State<ExpandableExpenseCard> {
                               children: [
                                 Icon(Icons.edit_rounded, size: 18),
                                 SizedBox(width: 6),
-                                Text('Sua', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                                Text('Sửa', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
                               ],
                             ),
                           ),
@@ -274,7 +282,7 @@ class _ExpandableExpenseCardState extends State<ExpandableExpenseCard> {
                               children: [
                                 Icon(Icons.delete_outline_rounded, size: 18),
                                 SizedBox(width: 6),
-                                Text('Xoa', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                                Text('Xóa', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
                               ],
                             ),
                           ),
@@ -284,66 +292,66 @@ class _ExpandableExpenseCardState extends State<ExpandableExpenseCard> {
                   else
                     Row(
                       children: [
-                      // Green button [Co tieu]
-                      Expanded(
-                        child: ElevatedButton(
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: status == 'completed'
-                                ? AppColors.primaryDark.withValues(alpha: 0.5)
-                                : AppColors.primaryDark,
-                            foregroundColor: Colors.white,
-                            elevation: 0,
-                            minimumSize: const Size(0, 44),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(12),
+                        // Green button [Có tiêu]
+                        Expanded(
+                          child: ElevatedButton(
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: status == 'completed'
+                                  ? AppColors.primaryDark.withValues(alpha: 0.5)
+                                  : AppColors.primaryDark,
+                              foregroundColor: Colors.white,
+                              elevation: 0,
+                              minimumSize: const Size(0, 44),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                            ),
+                            onPressed: () => _handleAction(status == 'completed' ? 'pending' : 'completed'),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                const Icon(Icons.check_rounded, size: 18),
+                                const SizedBox(width: 6),
+                                Text(
+                                  status == 'completed' ? 'Hoàn tác' : 'Có tiêu',
+                                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                                ),
+                              ],
                             ),
                           ),
-                          onPressed: () => _handleAction(status == 'completed' ? 'pending' : 'completed'),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              const Icon(Icons.check_rounded, size: 18),
-                              const SizedBox(width: 6),
-                              Text(
-                                status == 'completed' ? 'Hoan tac' : 'Co tieu',
-                                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
-                              ),
-                            ],
-                          ),
                         ),
-                      ),
-                      const SizedBox(width: 12),
+                        const SizedBox(width: 12),
 
-                      // Gray button [Khong tieu]
-                      Expanded(
-                        child: ElevatedButton(
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: status == 'skipped'
-                                ? const Color(0xFFD1D5DB)
-                                : const Color(0xFFE5E7EB),
-                            foregroundColor: AppColors.textPrimary,
-                            elevation: 0,
-                            minimumSize: const Size(0, 44),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(12),
+                        // Gray button [Không tiêu]
+                        Expanded(
+                          child: ElevatedButton(
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: status == 'skipped'
+                                  ? const Color(0xFFD1D5DB)
+                                  : const Color(0xFFE5E7EB),
+                              foregroundColor: AppColors.textPrimary,
+                              elevation: 0,
+                              minimumSize: const Size(0, 44),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                            ),
+                            onPressed: () => _handleAction(status == 'skipped' ? 'pending' : 'skipped'),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                const Icon(Icons.close_rounded, size: 18, color: AppColors.textSecondary),
+                                const SizedBox(width: 6),
+                                Text(
+                                  status == 'skipped' ? 'Hoàn tác' : 'Không tiêu',
+                                  style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+                                ),
+                              ],
                             ),
                           ),
-                          onPressed: () => _handleAction(status == 'skipped' ? 'pending' : 'skipped'),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              const Icon(Icons.close_rounded, size: 18, color: AppColors.textSecondary),
-                              const SizedBox(width: 6),
-                              Text(
-                                status == 'skipped' ? 'Hoan tac' : 'Khong tieu',
-                                style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
-                              ),
-                            ],
-                          ),
                         ),
-                      ),
-                    ],
-                  ),
+                      ],
+                    ),
                 ],
               ],
             ),

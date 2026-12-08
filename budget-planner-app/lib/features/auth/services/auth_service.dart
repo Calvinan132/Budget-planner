@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/constants/api_endpoints.dart';
 import '../../../core/network/dio_client.dart';
+import '../../../core/services/notification_service.dart';
 import '../../../models/user_model.dart';
 
 class AuthService {
@@ -68,6 +69,7 @@ class AuthService {
     String? photoUrl,
     String? fcmToken,
   }) async {
+    final resolvedFcmToken = fcmToken ?? await NotificationService().getFcmToken();
     try {
       final response = await _dioClient.dio.post(
         ApiEndpoints.syncUser,
@@ -75,7 +77,8 @@ class AuthService {
           'email': email,
           'displayName': displayName,
           'photoUrl': photoUrl,
-          'fcmToken': fcmToken,
+          if (resolvedFcmToken != null && resolvedFcmToken.isNotEmpty)
+            'fcmToken': resolvedFcmToken,
         },
       );
 
@@ -118,90 +121,104 @@ class AuthService {
     }
   }
 
+  String _mapFirebaseAuthError(FirebaseAuthException e) {
+    switch (e.code) {
+      case 'invalid-email':
+        return 'Địa chỉ email không hợp lệ.';
+      case 'user-disabled':
+        return 'Tài khoản này đã bị vô hiệu hóa.';
+      case 'user-not-found':
+      case 'wrong-password':
+      case 'invalid-credential':
+        return 'Email hoặc mật khẩu không chính xác.';
+      case 'email-already-in-use':
+        return 'Email này đã được đăng ký. Vui lòng đăng nhập.';
+      case 'weak-password':
+        return 'Mật khẩu quá yếu (cần ít nhất 6 ký tự).';
+      case 'too-many-requests':
+        return 'Quá nhiều lần thử thất bại. Vui lòng thử lại sau.';
+      case 'network-request-failed':
+        return 'Không có kết nối mạng. Vui lòng kiểm tra lại Internet.';
+      default:
+        return e.message ?? 'Xác thực thất bại. Vui lòng thử lại.';
+    }
+  }
+
   Future<UserModel?> signInWithEmail(String email, String password) async {
+    final auth = _firebaseAuth;
+    if (auth == null) {
+      throw Exception('Dịch vụ xác thực Firebase chưa sẵn sàng. Vui lòng thử lại.');
+    }
+
+    final trimmedEmail = email.trim();
     try {
-      UserCredential? credential;
-      if (_firebaseAuth != null) {
-        try {
-          credential = await _firebaseAuth!.signInWithEmailAndPassword(
-            email: email,
-            password: password,
-          );
-        } catch (_) {
-          // Nếu tài khoản chưa có trên Firebase, thử tự tạo
-          try {
-            credential = await _firebaseAuth!.createUserWithEmailAndPassword(
-              email: email,
-              password: password,
-            );
-          } catch (_) {}
-        }
+      final credential = await auth.signInWithEmailAndPassword(
+        email: trimmedEmail,
+        password: password,
+      );
+
+      final user = credential.user;
+      if (user == null) {
+        throw Exception('Không thể lấy thông tin người dùng.');
       }
 
-      final user = credential?.user;
-      final token = await user?.getIdToken();
+      final token = await user.getIdToken();
       if (token != null) {
         await _secureStorage.write(key: 'auth_token', value: token);
       }
+      await _secureStorage.write(key: 'user_id', value: user.uid);
 
-      final resolvedName = user?.displayName ??
-          (email.contains('@') ? email.split('@').first : email);
+      final resolvedName = (user.displayName != null && user.displayName!.trim().isNotEmpty)
+          ? user.displayName!.trim()
+          : (trimmedEmail.contains('@') ? trimmedEmail.split('@').first : trimmedEmail);
 
       return await syncUserWithBackend(
-        email: user?.email ?? email,
+        email: user.email ?? trimmedEmail,
         displayName: resolvedName,
+        photoUrl: user.photoURL,
       );
-    } catch (e) {
-      // Offline / Direct backend sync fallback dùng đúng email người dùng đã nhập
-      final generatedUid = 'user_${email.trim().toLowerCase().replaceAll(RegExp(r'[^a-zA-Z0-9]'), '_')}';
-      await _secureStorage.write(key: 'user_id', value: generatedUid);
-      await _secureStorage.write(key: 'user_email', value: email);
-      final resolvedName = email.contains('@') ? email.split('@').first : email;
-      await _secureStorage.write(key: 'user_name', value: resolvedName);
-
-      return UserModel(
-        uid: generatedUid,
-        email: email,
-        displayName: resolvedName,
-        hasPlan: true,
-      );
+    } on FirebaseAuthException catch (e) {
+      throw Exception(_mapFirebaseAuthError(e));
     }
   }
 
   Future<UserModel?> signUpWithEmail(String email, String password, String displayName) async {
-    try {
-      UserCredential? credential;
-      if (_firebaseAuth != null) {
-        try {
-          credential = await _firebaseAuth!.createUserWithEmailAndPassword(
-            email: email,
-            password: password,
-          );
-          await credential.user?.updateDisplayName(displayName);
+    final auth = _firebaseAuth;
+    if (auth == null) {
+      throw Exception('Dịch vụ xác thực Firebase chưa sẵn sàng. Vui lòng thử lại.');
+    }
 
-          final token = await credential.user?.getIdToken();
-          if (token != null) {
-            await _secureStorage.write(key: 'auth_token', value: token);
-          }
-        } catch (_) {}
+    final trimmedEmail = email.trim();
+    final trimmedName = displayName.trim();
+    try {
+      final credential = await auth.createUserWithEmailAndPassword(
+        email: trimmedEmail,
+        password: password,
+      );
+
+      final user = credential.user;
+      if (user == null) {
+        throw Exception('Không thể tạo tài khoản.');
       }
 
-      return await syncUserWithBackend(
-        email: email,
-        displayName: displayName,
-      );
-    } catch (e) {
-      final generatedUid = 'user_${email.trim().toLowerCase().replaceAll(RegExp(r'[^a-zA-Z0-9]'), '_')}';
-      await _secureStorage.write(key: 'user_id', value: generatedUid);
-      await _secureStorage.write(key: 'user_email', value: email);
-      await _secureStorage.write(key: 'user_name', value: displayName);
+      if (trimmedName.isNotEmpty) {
+        await user.updateDisplayName(trimmedName);
+      }
 
-      return UserModel(
-        uid: generatedUid,
-        email: email,
-        displayName: displayName,
-        hasPlan: false,
+      final token = await user.getIdToken();
+      if (token != null) {
+        await _secureStorage.write(key: 'auth_token', value: token);
+      }
+      await _secureStorage.write(key: 'user_id', value: user.uid);
+
+      return await syncUserWithBackend(
+        email: trimmedEmail,
+        displayName: trimmedName.isNotEmpty
+            ? trimmedName
+            : (trimmedEmail.contains('@') ? trimmedEmail.split('@').first : trimmedEmail),
       );
+    } on FirebaseAuthException catch (e) {
+      throw Exception(_mapFirebaseAuthError(e));
     }
   }
 

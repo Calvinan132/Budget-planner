@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_text_styles.dart';
+import '../../../core/theme/app_theme.dart';
 import '../../budget_setup/controllers/budget_plan_controller.dart';
 import '../controllers/auth_controller.dart';
 
@@ -85,7 +86,7 @@ class _AuthGateScreenState extends ConsumerState<AuthGateScreen> with SingleTick
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppColors.scaffoldBackground,
+      backgroundColor: context.scaffoldBg,
       body: Center(
         child: FadeTransition(
           opacity: _fadeAnimation,
@@ -119,7 +120,7 @@ class _AuthGateScreenState extends ConsumerState<AuthGateScreen> with SingleTick
                 const SizedBox(height: 24),
                 Text(
                   'Budget Planner',
-                  style: AppTextStyles.headingLarge(color: AppColors.primaryDark).copyWith(
+                  style: AppTextStyles.headingLarge(color: context.brandText).copyWith(
                     fontSize: 28,
                     fontWeight: FontWeight.w800,
                     letterSpacing: -0.5,

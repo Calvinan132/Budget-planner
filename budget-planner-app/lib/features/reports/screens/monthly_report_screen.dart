@@ -2,11 +2,16 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_text_styles.dart';
+import '../../../core/theme/app_theme.dart';
+import '../../../core/services/app_time_service.dart';
 import '../../../core/utils/currency_formatter.dart';
 import '../../../core/widgets/user_avatar.dart';
 import '../../../core/widgets/app_drawer.dart';
 import '../../auth/controllers/auth_controller.dart';
+import '../../budget_setup/controllers/budget_plan_controller.dart';
 import '../controllers/report_controller.dart';
+import '../widgets/category_breakdown_card.dart';
+import '../widgets/contingency_buffer_card.dart';
 import 'history_timeline_screen.dart';
 
 class MonthlyReportScreen extends ConsumerWidget {
@@ -17,31 +22,37 @@ class MonthlyReportScreen extends ConsumerWidget {
     final reportState = ref.watch(monthlyReportControllerProvider);
     final report = reportState.report;
     final user = ref.watch(authControllerProvider).user;
+    final plan = ref.watch(budgetPlanControllerProvider).plan;
+    final appTime = ref.watch(appTimeProvider);
+    final double buffer = plan?.contingencyBuffer ?? (report != null && report.originalBudget > 0 ? report.originalBudget * 0.1 : 0.0);
+    final double unexpectedSpent = reportState.history
+        .where((e) => e.isUnexpected)
+        .fold(0.0, (sum, e) => sum + e.amount);
 
     final isExceeded = (report?.spendingPercentage ?? 0) > 100;
-    final progressColor = isExceeded ? AppColors.warningRed : AppColors.primaryDark;
+    final progressColor = isExceeded ? AppColors.warningRed : context.brandText;
 
     return Scaffold(
-      backgroundColor: AppColors.scaffoldBackground,
+      backgroundColor: context.scaffoldBg,
       drawer: const AppDrawer(),
       appBar: AppBar(
         leading: Builder(
           builder: (context) {
             if (Navigator.canPop(context)) {
               return IconButton(
-                icon: const Icon(Icons.arrow_back_rounded, color: AppColors.primaryDark),
+                icon: Icon(Icons.arrow_back_rounded, color: context.brandText),
                 onPressed: () => Navigator.pop(context),
               );
             }
             return IconButton(
-              icon: const Icon(Icons.menu_rounded, color: AppColors.primaryDark),
+              icon: Icon(Icons.menu_rounded, color: context.brandText),
               onPressed: () => Scaffold.of(context).openDrawer(),
             );
           },
         ),
         title: Text(
           'Financial Serenity',
-          style: AppTextStyles.headingMedium(color: AppColors.primaryDark).copyWith(
+          style: AppTextStyles.headingMedium(color: context.brandText).copyWith(
             fontSize: 18,
           ),
         ),
@@ -61,10 +72,9 @@ class MonthlyReportScreen extends ConsumerWidget {
           : RefreshIndicator(
               color: AppColors.primaryDark,
               onRefresh: () async {
-                final now = DateTime.now();
                 await ref
                     .read(monthlyReportControllerProvider.notifier)
-                    .loadReport(now.month, now.year);
+                    .loadReport(appTime.month, appTime.year);
               },
               child: SingleChildScrollView(
                 physics: const AlwaysScrollableScrollPhysics(),
@@ -75,26 +85,29 @@ class MonthlyReportScreen extends ConsumerWidget {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Báo cáo cuối tháng',
-                            style: AppTextStyles.headingLarge(color: AppColors.textPrimary).copyWith(
-                              fontSize: 22,
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Báo cáo cuối tháng',
+                              overflow: TextOverflow.ellipsis,
+                              style: AppTextStyles.headingLarge(color: context.textPrimary).copyWith(
+                                fontSize: 22,
+                              ),
                             ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            'Tháng ${report?.month ?? DateTime.now().month}, ${report?.year ?? DateTime.now().year}',
-                            style: AppTextStyles.bodyMedium(color: AppColors.textSecondary).copyWith(
-                              fontSize: 13,
+                            const SizedBox(height: 2),
+                            Text(
+                              'Tháng ${report?.month ?? appTime.month}, ${report?.year ?? appTime.year}',
+                              style: AppTextStyles.bodyMedium(color: context.textSecondary).copyWith(
+                                fontSize: 13,
+                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                       IconButton(
-                        icon: const Icon(Icons.history_rounded, color: AppColors.primaryDark),
+                        icon: Icon(Icons.history_rounded, color: context.brandText),
                         onPressed: () {
                           Navigator.push(
                             context,
@@ -139,9 +152,9 @@ class MonthlyReportScreen extends ConsumerWidget {
                     width: double.infinity,
                     padding: const EdgeInsets.all(20),
                     decoration: BoxDecoration(
-                      color: Colors.white,
+                      color: context.cardBg,
                       borderRadius: BorderRadius.circular(24),
-                      border: Border.all(color: AppColors.borderLight, width: 0.8),
+                      border: Border.all(color: context.borderCol, width: 0.8),
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -149,13 +162,17 @@ class MonthlyReportScreen extends ConsumerWidget {
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            Text(
-                              isExceeded ? 'Vượt mức ngân sách' : 'Tiết kiệm / Trong tầm kiểm soát',
-                              style: AppTextStyles.bodyMedium(color: isExceeded ? AppColors.warningRed : AppColors.textPrimary).copyWith(
-                                fontWeight: FontWeight.w600,
-                                fontSize: 14,
+                            Expanded(
+                              child: Text(
+                                isExceeded ? 'Vượt mức ngân sách' : 'Tiết kiệm / Trong tầm kiểm soát',
+                                overflow: TextOverflow.ellipsis,
+                                style: AppTextStyles.bodyMedium(color: isExceeded ? AppColors.warningRed : context.textPrimary).copyWith(
+                                  fontWeight: FontWeight.w600,
+                                  fontSize: 14,
+                                ),
                               ),
                             ),
+                            const SizedBox(width: 8),
                             Text(
                               '${report?.spendingPercentage.toInt() ?? 0}%',
                               style: AppTextStyles.headingMedium(color: progressColor).copyWith(
@@ -189,9 +206,9 @@ class MonthlyReportScreen extends ConsumerWidget {
                         child: Container(
                           padding: const EdgeInsets.all(18),
                           decoration: BoxDecoration(
-                            color: Colors.white,
+                            color: context.cardBg,
                             borderRadius: BorderRadius.circular(20),
-                            border: Border.all(color: AppColors.borderLight, width: 0.8),
+                            border: Border.all(color: context.borderCol, width: 0.8),
                           ),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
@@ -219,7 +236,7 @@ class MonthlyReportScreen extends ConsumerWidget {
                               const SizedBox(height: 4),
                               Text(
                                 CurrencyFormatter.formatShort(report?.originalBudget ?? 0),
-                                style: AppTextStyles.headingMedium(color: AppColors.textPrimary).copyWith(
+                                style: AppTextStyles.headingMedium(color: context.textPrimary).copyWith(
                                   fontSize: 22,
                                   fontWeight: FontWeight.bold,
                                 ),
@@ -235,9 +252,9 @@ class MonthlyReportScreen extends ConsumerWidget {
                         child: Container(
                           padding: const EdgeInsets.all(18),
                           decoration: BoxDecoration(
-                            color: Colors.white,
+                            color: context.cardBg,
                             borderRadius: BorderRadius.circular(20),
-                            border: Border.all(color: AppColors.borderLight, width: 0.8),
+                            border: Border.all(color: context.borderCol, width: 0.8),
                           ),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
@@ -265,7 +282,7 @@ class MonthlyReportScreen extends ConsumerWidget {
                               const SizedBox(height: 4),
                               Text(
                                 CurrencyFormatter.formatShort(report?.actualSpent ?? 0),
-                                style: AppTextStyles.headingMedium(color: AppColors.textPrimary).copyWith(
+                                style: AppTextStyles.headingMedium(color: context.textPrimary).copyWith(
                                   fontSize: 22,
                                   fontWeight: FontWeight.bold,
                                 ),
@@ -329,25 +346,38 @@ class MonthlyReportScreen extends ConsumerWidget {
                     ),
                   ),
 
-                  const SizedBox(height: 24),
+                  const SizedBox(height: 18),
 
-                  // Behavioral Journal Section matching Stitch AI Image 3
-                  Text(
-                    'Nhật ký hành vi',
-                    style: AppTextStyles.headingSmall(color: AppColors.textPrimary).copyWith(
-                      fontSize: 18,
-                      fontWeight: FontWeight.bold,
+                  // Phân bổ chi tiêu theo danh mục (Nhóm 1)
+                  CategoryBreakdownCard(history: reportState.history),
+
+                  if (buffer > 0) ...[
+                    const SizedBox(height: 16),
+                    // Quỹ dự phòng an toàn chi phát sinh (Nhóm 2)
+                    ContingencyBufferCard(
+                      contingencyBuffer: buffer,
+                      unexpectedSpent: unexpectedSpent,
                     ),
-                  ),
-                  const SizedBox(height: 14),
+                  ],
 
-                  if (report != null && report.behaviorLogs.isNotEmpty)
+                  if (report != null && report.behaviorLogs.isNotEmpty) ...[
+                    const SizedBox(height: 24),
+
+                    // Behavioral Journal Section matching Stitch AI Image 3
+                    Text(
+                      'Nhật ký hành vi',
+                      style: AppTextStyles.headingSmall(color: context.textPrimary).copyWith(
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const SizedBox(height: 14),
                     Container(
                       padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 16),
                       decoration: BoxDecoration(
-                        color: Colors.white,
+                        color: context.cardBg,
                         borderRadius: BorderRadius.circular(20),
-                        border: Border.all(color: AppColors.borderLight, width: 0.8),
+                        border: Border.all(color: context.borderCol, width: 0.8),
                       ),
                       child: Column(
                         children: report.behaviorLogs.asMap().entries.map((entry) {
@@ -380,7 +410,7 @@ class MonthlyReportScreen extends ConsumerWidget {
                                         children: [
                                           Text(
                                             item.title,
-                                            style: AppTextStyles.bodyLarge(color: AppColors.textPrimary).copyWith(
+                                            style: AppTextStyles.bodyLarge(color: context.textPrimary).copyWith(
                                               fontWeight: FontWeight.bold,
                                               fontSize: 14,
                                             ),
@@ -405,32 +435,45 @@ class MonthlyReportScreen extends ConsumerWidget {
                         }).toList(),
                       ),
                     ),
+                  ],
 
                   const SizedBox(height: 16),
 
-                  // Soft Mint Tip Card matching Stitch AI Image 3
-                  Container(
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFE8F8F0),
-                      borderRadius: BorderRadius.circular(18),
-                    ),
-                    child: Row(
-                      children: [
-                        const Icon(Icons.eco_rounded, color: AppColors.primaryDark, size: 24),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Text(
-                            'Bạn đang làm rất tốt! Hãy duy trì nhịp độ này cho tháng sau.',
-                            style: AppTextStyles.bodyMedium(color: AppColors.primaryDark).copyWith(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
+                  if (report != null)
+                    Container(
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        color: isExceeded
+                            ? (context.isDark
+                                ? AppColors.warningRed.withValues(alpha: 0.16)
+                                : const Color(0xFFFEF2F2))
+                            : context.softPrimaryBg,
+                        borderRadius: BorderRadius.circular(18),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            isExceeded ? Icons.warning_amber_rounded : Icons.eco_rounded,
+                            color: isExceeded ? AppColors.warningRed : context.brandText,
+                            size: 24,
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Text(
+                              isExceeded
+                                  ? 'Chi tiêu tháng này đã vượt ngân sách dự kiến. Hãy rà soát lại các khoản phát sinh cho tháng sau nhé!'
+                                  : 'Bạn đang làm rất tốt! Hãy duy trì nhịp độ này cho tháng sau.',
+                              style: AppTextStyles.bodyMedium(
+                                color: isExceeded ? AppColors.warningRed : context.brandText,
+                              ).copyWith(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                              ),
                             ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
-                  ),
 
                   const SizedBox(height: 24),
                 ],

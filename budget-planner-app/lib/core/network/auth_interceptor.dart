@@ -1,10 +1,14 @@
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
 class AuthInterceptor extends Interceptor {
+  final Dio? _dio;
   final FlutterSecureStorage _secureStorage = const FlutterSecureStorage();
+
+  AuthInterceptor([this._dio]);
 
   @override
   Future<void> onRequest(
@@ -13,7 +17,7 @@ class AuthInterceptor extends Interceptor {
   ) async {
     try {
       String? token;
-      
+
       // 1. Try retrieving current Firebase ID Token if logged in with Firebase
       if (Firebase.apps.isNotEmpty) {
         try {
@@ -41,13 +45,12 @@ class AuthInterceptor extends Interceptor {
       actualUid ??= await _secureStorage.read(key: 'user_id');
       actualEmail ??= await _secureStorage.read(key: 'user_email');
 
-      final effectiveUserId = (actualUid != null && actualUid.isNotEmpty)
-          ? actualUid
-          : 'user_${actualEmail?.hashCode.abs() ?? "dev"}';
-
-      // Gửi cả x-dev-user-id, x-user-id và x-user-email để backend nhận diện chuẩn xác tài khoản người dùng
-      options.headers['x-dev-user-id'] = effectiveUserId;
-      options.headers['x-user-id'] = effectiveUserId;
+      if (actualUid != null && actualUid.isNotEmpty) {
+        options.headers['x-user-id'] = actualUid;
+        if (kDebugMode) {
+          options.headers['x-dev-user-id'] = actualUid;
+        }
+      }
       if (actualEmail != null && actualEmail.isNotEmpty) {
         options.headers['x-user-email'] = actualEmail;
       }
@@ -66,9 +69,31 @@ class AuthInterceptor extends Interceptor {
   }
 
   @override
-  void onError(DioException err, ErrorInterceptorHandler handler) {
-    if (err.response?.statusCode == 401) {
-      // Handle token expiration / unauthorized
+  Future<void> onError(
+    DioException err,
+    ErrorInterceptorHandler handler,
+  ) async {
+    if (err.response?.statusCode == 401 &&
+        err.requestOptions.extra['auth_retried'] != true) {
+      // Attempt one-time token refresh via Firebase Auth
+      if (Firebase.apps.isNotEmpty && _dio != null) {
+        try {
+          final currentUser = FirebaseAuth.instance.currentUser;
+          if (currentUser != null) {
+            final refreshedToken = await currentUser.getIdToken(true);
+            if (refreshedToken != null && refreshedToken.isNotEmpty) {
+              await _secureStorage.write(key: 'auth_token', value: refreshedToken);
+              final retryOptions = err.requestOptions;
+              retryOptions.headers['Authorization'] = 'Bearer $refreshedToken';
+              retryOptions.extra['auth_retried'] = true;
+              final response = await _dio!.fetch(retryOptions);
+              return handler.resolve(response);
+            }
+          }
+        } catch (_) {
+          await _secureStorage.delete(key: 'auth_token');
+        }
+      }
     }
     return handler.next(err);
   }

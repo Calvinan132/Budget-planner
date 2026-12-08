@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_text_styles.dart';
+import '../../../core/theme/app_theme.dart';
+import '../../../core/services/app_time_service.dart';
 import '../../../core/utils/currency_formatter.dart';
 import '../../../core/utils/date_helper.dart';
 import '../../auth/controllers/auth_controller.dart';
@@ -10,8 +12,10 @@ import '../../budget_setup/screens/plan_overview_screen.dart';
 import '../../reports/screens/monthly_report_screen.dart';
 import '../../reports/screens/history_timeline_screen.dart';
 import '../controllers/daily_checkin_controller.dart';
+import '../controllers/savings_goals_controller.dart';
 import '../widgets/expandable_expense_card.dart';
 import '../widgets/unexpected_expense_sheet.dart';
+import '../widgets/smart_receipt_scanner_sheet.dart';
 import '../widgets/piggy_bank_card.dart';
 import '../widgets/remaining_days_budget_card.dart';
 import '../widgets/daily_checkin_header.dart';
@@ -41,10 +45,13 @@ class MainShellScreen extends ConsumerWidget {
       ),
       bottomNavigationBar: Container(
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: context.cardBg,
+          border: context.isDark
+              ? Border(top: BorderSide(color: context.borderCol, width: 0.8))
+              : null,
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withValues(alpha: 0.04),
+              color: Colors.black.withValues(alpha: context.isDark ? 0.25 : 0.04),
               blurRadius: 10,
               offset: const Offset(0, -2),
             ),
@@ -54,35 +61,35 @@ class MainShellScreen extends ConsumerWidget {
           currentIndex: currentIndex,
           onTap: (index) {
             ref.read(mainNavIndexProvider.notifier).state = index;
-            final now = DateTime.now();
+            final appTime = ref.read(appTimeProvider);
             if (index == 0) {
               ref.read(dailyCheckInControllerProvider.notifier).loadTodayData();
             } else if (index == 1) {
               ref.read(budgetPlanControllerProvider.notifier).fetchCurrentPlan();
             } else if (index == 2) {
-              ref.read(monthlyReportControllerProvider.notifier).loadReport(now.month, now.year);
+              ref.read(monthlyReportControllerProvider.notifier).loadReport(appTime.month, appTime.year);
             }
           },
-          items: const [
+          items: [
             BottomNavigationBarItem(
-              icon: Icon(Icons.home_outlined),
-              activeIcon: Icon(Icons.home_rounded, color: AppColors.primaryDark),
-              label: 'Home',
+              icon: const Icon(Icons.home_outlined),
+              activeIcon: Icon(Icons.home_rounded, color: context.brandText),
+              label: 'Trang chủ',
             ),
             BottomNavigationBarItem(
-              icon: Icon(Icons.account_balance_wallet_outlined),
-              activeIcon: Icon(Icons.account_balance_wallet_rounded, color: AppColors.primaryDark),
-              label: 'Budget',
+              icon: const Icon(Icons.account_balance_wallet_outlined),
+              activeIcon: Icon(Icons.account_balance_wallet_rounded, color: context.brandText),
+              label: 'Ngân sách',
             ),
             BottomNavigationBarItem(
-              icon: Icon(Icons.pie_chart_outline_rounded),
-              activeIcon: Icon(Icons.pie_chart_rounded, color: AppColors.primaryDark),
-              label: 'Goals',
+              icon: const Icon(Icons.pie_chart_outline_rounded),
+              activeIcon: Icon(Icons.pie_chart_rounded, color: context.brandText),
+              label: 'Báo cáo',
             ),
             BottomNavigationBarItem(
-              icon: Icon(Icons.person_outline_rounded),
-              activeIcon: Icon(Icons.person_rounded, color: AppColors.primaryDark),
-              label: 'Profile',
+              icon: const Icon(Icons.person_outline_rounded),
+              activeIcon: Icon(Icons.person_rounded, color: context.brandText),
+              label: 'Hồ sơ',
             ),
           ],
         ),
@@ -105,25 +112,46 @@ class _DailyHomeScreenState extends ConsumerState<DailyHomeScreen> {
   Widget build(BuildContext context) {
     final homeState = ref.watch(dailyCheckInControllerProvider);
     final user = ref.watch(authControllerProvider).user;
+    final appTime = ref.watch(appTimeProvider);
     final pendingExpenses = homeState.expenses.where((e) => e.status == 'pending').toList();
-    final doneCount = homeState.expenses.where((e) => e.status != 'pending').length;
+    final unexpectedExpenses = homeState.expenses.where((e) => e.isUnexpected).toList();
+    final doneCount = homeState.expenses.where((e) => e.status != 'pending' && !e.isUnexpected).length;
 
     return Scaffold(
       key: _scaffoldKey,
-      backgroundColor: AppColors.scaffoldBackground,
+      backgroundColor: context.scaffoldBg,
       drawer: const AppDrawer(),
       appBar: AppBar(
         leading: IconButton(
-          icon: const Icon(Icons.menu_rounded, color: AppColors.primaryDark),
+          icon: Icon(Icons.menu_rounded, color: context.brandText),
           onPressed: () => _scaffoldKey.currentState?.openDrawer(),
         ),
         title: Text(
           'Financial Serenity',
-          style: AppTextStyles.headingMedium(color: AppColors.primaryDark).copyWith(
+          style: AppTextStyles.headingMedium(color: context.brandText).copyWith(
             fontSize: 18,
           ),
         ),
         actions: [
+          IconButton(
+            icon: Icon(Icons.document_scanner_rounded, color: context.brandText),
+            tooltip: 'Quét / Dán hóa đơn',
+            onPressed: () {
+              showModalBottomSheet(
+                context: context,
+                isScrollControlled: true,
+                backgroundColor: Colors.transparent,
+                builder: (_) => SmartReceiptScannerSheet(
+                  onApply: (amount, reason, category) async {
+                    ref.read(budgetPlanControllerProvider.notifier).incrementActualSpent(amount);
+                    await ref
+                        .read(dailyCheckInControllerProvider.notifier)
+                        .addUnexpectedExpense(amount, reason, category: category.id);
+                  },
+                ),
+              );
+            },
+          ),
           if (homeState.isSyncing)
             const Padding(
               padding: EdgeInsets.only(right: 12.0),
@@ -183,22 +211,23 @@ class _DailyHomeScreenState extends ConsumerState<DailyHomeScreen> {
 
                     const SizedBox(height: 14),
 
-                    // Badge thông tin số ngày còn lại & hạn mức TB mỗi ngày
+                    // Badge thông tin số ngày còn lại & hạn mức TB mỗi ngày (Hỗ trợ Cân đối linh hoạt)
                     Builder(
                       builder: (context) {
-                        final now = DateTime.now();
-                        final remainingDays = DateHelper.getRemainingDaysInMonth(now);
+                        final remainingDays = appTime.remainingDays;
                         final plan = ref.watch(budgetPlanControllerProvider).plan;
                         final totalBudget = plan != null && plan.initialBudget > 0
                             ? plan.initialBudget
                             : homeState.savingsGoal;
-                        final dailyBudget = remainingDays > 0 && totalBudget > 0
-                            ? (totalBudget / remainingDays)
-                            : 0.0;
+                        final actualSpent = plan?.actualSpent ?? 0.0;
+                        final buffer = plan?.contingencyBuffer ?? 0.0;
 
                         return RemainingDaysBudgetCard(
                           remainingDays: remainingDays,
-                          dailyBudget: dailyBudget,
+                          activeDays: plan?.activeDays ?? appTime.daysInMonth,
+                          totalBudget: totalBudget,
+                          actualSpent: actualSpent,
+                          contingencyBuffer: buffer,
                         );
                       },
                     ),
@@ -209,10 +238,10 @@ class _DailyHomeScreenState extends ConsumerState<DailyHomeScreen> {
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         Text(
-                          DateHelper.isSameDay(homeState.selectedDate, DateTime.now())
+                          DateHelper.isSameDay(homeState.selectedDate, appTime.now)
                               ? 'Danh sách chi tiêu hôm nay'
                               : 'Danh sách chi tiêu ${DateHelper.formatShortDay(homeState.selectedDate)}',
-                          style: AppTextStyles.headingSmall(color: AppColors.textPrimary).copyWith(
+                          style: AppTextStyles.headingSmall(color: context.textPrimary).copyWith(
                             fontSize: 17,
                             fontWeight: FontWeight.bold,
                           ),
@@ -221,13 +250,13 @@ class _DailyHomeScreenState extends ConsumerState<DailyHomeScreen> {
                           Container(
                             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                             decoration: BoxDecoration(
-                              color: AppColors.primary.withValues(alpha: 0.1),
+                              color: context.softPrimaryBg,
                               borderRadius: BorderRadius.circular(12),
                             ),
                             child: Text(
                               '${homeState.expenses.where((e) => e.status == "pending").length} khoản còn lại',
-                              style: const TextStyle(
-                                color: AppColors.primaryDark,
+                              style: TextStyle(
+                                color: context.brandText,
                                 fontSize: 12,
                                 fontWeight: FontWeight.w600,
                               ),
@@ -242,18 +271,23 @@ class _DailyHomeScreenState extends ConsumerState<DailyHomeScreen> {
                         padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
                         decoration: BoxDecoration(
                           gradient: LinearGradient(
-                            colors: [
-                              Colors.white,
-                              const Color(0xFFF0FDF4).withValues(alpha: 0.8),
-                            ],
+                            colors: context.isDark
+                                ? [context.cardBg, const Color(0xFF17261F)]
+                                : [
+                                    Colors.white,
+                                    const Color(0xFFF0FDF4).withValues(alpha: 0.8),
+                                  ],
                             begin: Alignment.topCenter,
                             end: Alignment.bottomCenter,
                           ),
                           borderRadius: BorderRadius.circular(24),
-                          border: Border.all(color: const Color(0xFFBBF7D0), width: 1.5),
+                          border: Border.all(
+                            color: context.isDark ? context.borderCol : const Color(0xFFBBF7D0),
+                            width: 1.5,
+                          ),
                           boxShadow: [
                             BoxShadow(
-                              color: Colors.black.withValues(alpha: 0.03),
+                              color: Colors.black.withValues(alpha: context.isDark ? 0.2 : 0.03),
                               blurRadius: 16,
                               offset: const Offset(0, 4),
                             ),
@@ -266,7 +300,7 @@ class _DailyHomeScreenState extends ConsumerState<DailyHomeScreen> {
                               height: 72,
                               decoration: BoxDecoration(
                                 shape: BoxShape.circle,
-                                color: const Color(0xFFDCFCE7),
+                                color: context.softPrimaryBg,
                                 boxShadow: [
                                   BoxShadow(
                                     color: const Color(0xFF22C55E).withValues(alpha: 0.2),
@@ -286,7 +320,7 @@ class _DailyHomeScreenState extends ConsumerState<DailyHomeScreen> {
                             const SizedBox(height: 18),
                             Text(
                               'Tuyệt vời! 🎉',
-                              style: AppTextStyles.headingLarge(color: AppColors.primaryDark).copyWith(
+                              style: AppTextStyles.headingLarge(color: context.brandText).copyWith(
                                 fontSize: 22,
                                 fontWeight: FontWeight.w800,
                               ),
@@ -295,7 +329,7 @@ class _DailyHomeScreenState extends ConsumerState<DailyHomeScreen> {
                             Text(
                               'Bạn đã hoàn thành tất cả chi tiêu hôm nay',
                               textAlign: TextAlign.center,
-                              style: AppTextStyles.bodyLarge(color: AppColors.textPrimary).copyWith(
+                              style: AppTextStyles.bodyLarge(color: context.textPrimary).copyWith(
                                 fontWeight: FontWeight.w600,
                                 fontSize: 15,
                               ),
@@ -304,7 +338,7 @@ class _DailyHomeScreenState extends ConsumerState<DailyHomeScreen> {
                             Text(
                               'Mọi khoản "Không tiêu" đã được cộng dồn an toàn vào Heo đất. Xem lại các mục đã chọn trong mục "Lịch sử chi tiêu" ở thanh bên.',
                               textAlign: TextAlign.center,
-                              style: AppTextStyles.bodyMedium(color: AppColors.textSecondary).copyWith(
+                              style: AppTextStyles.bodyMedium(color: context.textSecondary).copyWith(
                                 fontSize: 13,
                                 height: 1.4,
                               ),
@@ -315,7 +349,7 @@ class _DailyHomeScreenState extends ConsumerState<DailyHomeScreen> {
                               children: [
                                 OutlinedButton.icon(
                                   style: OutlinedButton.styleFrom(
-                                    side: const BorderSide(color: AppColors.primaryDark),
+                                    side: BorderSide(color: context.brandText),
                                     shape: RoundedRectangleBorder(
                                       borderRadius: BorderRadius.circular(14),
                                     ),
@@ -327,10 +361,10 @@ class _DailyHomeScreenState extends ConsumerState<DailyHomeScreen> {
                                       MaterialPageRoute(builder: (_) => const HistoryTimelineScreen()),
                                     );
                                   },
-                                  icon: const Icon(Icons.history_rounded, size: 18, color: AppColors.primaryDark),
+                                  icon: Icon(Icons.history_rounded, size: 18, color: context.brandText),
                                   label: Text(
                                     'Xem lịch sử ($doneCount đã chọn)',
-                                    style: AppTextStyles.bodyMedium(color: AppColors.primaryDark).copyWith(
+                                    style: AppTextStyles.bodyMedium(color: context.brandText).copyWith(
                                       fontWeight: FontWeight.bold,
                                     ),
                                   ),
@@ -340,7 +374,7 @@ class _DailyHomeScreenState extends ConsumerState<DailyHomeScreen> {
                             const SizedBox(height: 12),
                             OutlinedButton.icon(
                               style: OutlinedButton.styleFrom(
-                                side: const BorderSide(color: AppColors.textMuted),
+                                side: BorderSide(color: context.borderCol),
                                 shape: RoundedRectangleBorder(
                                   borderRadius: BorderRadius.circular(14),
                                 ),
@@ -354,10 +388,10 @@ class _DailyHomeScreenState extends ConsumerState<DailyHomeScreen> {
                                   builder: (_) => const UnexpectedExpenseSheet(),
                                 );
                               },
-                              icon: const Icon(Icons.add_rounded, size: 18, color: AppColors.textPrimary),
+                              icon: Icon(Icons.add_rounded, size: 18, color: context.textPrimary),
                               label: Text(
                                 'Có chi phí phát sinh?',
-                                style: AppTextStyles.bodyMedium(color: AppColors.textPrimary).copyWith(
+                                style: AppTextStyles.bodyMedium(color: context.textPrimary).copyWith(
                                   fontWeight: FontWeight.bold,
                                 ),
                               ),
@@ -383,7 +417,28 @@ class _DailyHomeScreenState extends ConsumerState<DailyHomeScreen> {
                                       itemId: expense.id,
                                       status: status);
                               
-                              if (!success && context.mounted) {
+                              if (success && status == 'skipped' && context.mounted) {
+                                final activeGoal = ref.read(savingsGoalsControllerProvider).activeGoal;
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Row(
+                                      children: [
+                                        const Icon(Icons.savings_rounded, color: Colors.white, size: 18),
+                                        const SizedBox(width: 8),
+                                        Expanded(
+                                          child: Text(
+                                            'Đã rót +${CurrencyFormatter.formatVND(expense.amount)} vào ${activeGoal?.title ?? "Heo đất"} 🎉',
+                                            style: const TextStyle(fontWeight: FontWeight.w600),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    backgroundColor: AppColors.primaryDark,
+                                    behavior: SnackBarBehavior.floating,
+                                    duration: const Duration(milliseconds: 2200),
+                                  ),
+                                );
+                              } else if (!success && context.mounted) {
                                 ScaffoldMessenger.of(context).showSnackBar(
                                   const SnackBar(
                                     content: Text('Lỗi: Không thể lưu thay đổi, hệ thống đã hoàn tác.'),
@@ -439,6 +494,83 @@ class _DailyHomeScreenState extends ConsumerState<DailyHomeScreen> {
                           );
                         },
                       ),
+
+                    if (unexpectedExpenses.isNotEmpty) ...[
+                      const SizedBox(height: 20),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            'Chi phát sinh đã ghi nhận',
+                            style: AppTextStyles.headingSmall(color: context.textPrimary),
+                          ),
+                          Text(
+                            '${unexpectedExpenses.length} khoản',
+                            style: AppTextStyles.bodyMedium(color: AppColors.orangeTag).copyWith(
+                              fontWeight: FontWeight.w600,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      ListView.builder(
+                        shrinkWrap: true,
+                        physics: const NeverScrollableScrollPhysics(),
+                        itemCount: unexpectedExpenses.length,
+                        itemBuilder: (context, index) {
+                          final expense = unexpectedExpenses[index];
+                          return ExpandableExpenseCard(
+                            key: ValueKey('unexpected_${expense.id}'),
+                            expense: expense,
+                            onStatusChange: (_) {},
+                            onEdit: () {
+                              showModalBottomSheet(
+                                context: context,
+                                isScrollControlled: true,
+                                backgroundColor: Colors.transparent,
+                                builder: (_) => UnexpectedExpenseSheet(editingExpense: expense),
+                              );
+                            },
+                            onDelete: () async {
+                              final confirmed = await showDialog<bool>(
+                                context: context,
+                                builder: (ctx) => AlertDialog(
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(20),
+                                  ),
+                                  title: const Text('Xóa khoản chi phát sinh?'),
+                                  content: Text(
+                                    'Bạn chắc chắn muốn xóa "${expense.name}" (${CurrencyFormatter.formatVND(expense.amount)})?',
+                                  ),
+                                  actions: [
+                                    TextButton(
+                                      onPressed: () => Navigator.pop(ctx, false),
+                                      child: const Text('Hủy'),
+                                    ),
+                                    TextButton(
+                                      onPressed: () => Navigator.pop(ctx, true),
+                                      child: const Text(
+                                        'Xóa',
+                                        style: TextStyle(color: AppColors.warningRed),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              );
+                              if (confirmed == true && context.mounted) {
+                                ref
+                                    .read(budgetPlanControllerProvider.notifier)
+                                    .incrementActualSpent(-expense.amount);
+                                await ref
+                                    .read(dailyCheckInControllerProvider.notifier)
+                                    .deleteUnexpectedExpense(expense.id);
+                              }
+                            },
+                          );
+                        },
+                      ),
+                    ],
 
                     const SizedBox(height: 80), // Padding for FAB
                   ],

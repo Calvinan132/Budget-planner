@@ -1,9 +1,11 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/services/app_time_service.dart';
 import '../../../core/services/offline_cache_service.dart';
 import '../../../core/utils/date_helper.dart';
 import '../../../models/daily_expense_model.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../../budget_setup/controllers/budget_plan_controller.dart';
+import 'savings_goals_controller.dart';
 import '../services/daily_checkin_service.dart';
 
 final dailyCheckInServiceProvider = Provider<DailyCheckInService>((ref) {
@@ -57,7 +59,7 @@ class DailyCheckInController extends StateNotifier<DailyHomeState> {
   final Ref _ref;
 
   DailyCheckInController(this._service, this._ref)
-      : super(DailyHomeState(selectedDate: DateTime.now())) {
+      : super(DailyHomeState(selectedDate: AppTimeService.current.now)) {
     loadTodayData();
   }
 
@@ -137,8 +139,13 @@ class DailyCheckInController extends StateNotifier<DailyHomeState> {
       expenses: updatedExpenses,
     );
 
+    // Cập nhật Hũ tiết kiệm mục tiêu đang nuôi (cộng khi 'Không tiêu', trừ lại khi hoàn tác)
+    if (piggyDelta != 0) {
+      _ref.read(savingsGoalsControllerProvider.notifier).addSavingsToActiveGoal(piggyDelta);
+    }
+
     // 3. Persist local cache (chỉ hôm nay)
-    if (DateHelper.isSameDay(date, DateTime.now())) {
+    if (DateHelper.isSameDay(date, AppTimeService.current.now)) {
       await _cacheService.cacheTodayData(
         expenses: updatedExpenses,
         piggyBankSavings: state.piggyBankSavings,
@@ -150,7 +157,7 @@ class DailyCheckInController extends StateNotifier<DailyHomeState> {
     final networkSuccess = await _service.checkInExpense(date, itemId, status);
     if (!networkSuccess) {
       // Chờ đồng bộ sau khi có kết nối (chỉ hôm nay)
-      if (DateHelper.isSameDay(date, DateTime.now())) {
+      if (DateHelper.isSameDay(date, AppTimeService.current.now)) {
         await _cacheService.addPendingAction({
           'type': 'check_in',
           'itemId': itemId,
@@ -165,24 +172,26 @@ class DailyCheckInController extends StateNotifier<DailyHomeState> {
     return true;
   }
 
-  /// Giữ nguyên API cũ (hôm nay).
-  Future<bool> processCheckInToday({
-    required String itemId,
-    required String status,
+  Future<bool> addUnexpectedExpense(
+    double amount,
+    String reason, {
+    String? category,
   }) async {
-    return processCheckIn(date: DateTime.now(), itemId: itemId, status: status);
-  }
-
-  Future<bool> addUnexpectedExpense(double amount, String reason) async {
     // Ghi đúng vào ngày đang xem (hỗ trợ xem/sửa lịch sử ngày cũ).
     final date = state.selectedDate;
-    final success = await _service.addUnexpectedExpense(amount, reason, date: date);
+    final success = await _service.addUnexpectedExpense(
+      amount,
+      reason,
+      date: date,
+      category: category,
+    );
     if (!success) {
-      // Offline mode: queue unexpected expense (kèm ngày để sync đúng ngày)
+      // Offline mode: queue unexpected expense (kèm ngày & danh mục để sync đúng)
       await _cacheService.addPendingAction({
         'type': 'unexpected_expense',
         'amount': amount,
         'reason': reason,
+        if (category != null) 'category': category,
         'date': date.toIso8601String().substring(0, 10),
       });
     }
@@ -194,18 +203,33 @@ class DailyCheckInController extends StateNotifier<DailyHomeState> {
 
   /// Sửa một khoản chi phát sinh (optimistic UI + hàng đợi offline).
   Future<bool> updateUnexpectedExpense(
-      String expenseId, double oldAmount, double newAmount, String reason) async {
+    String expenseId,
+    double oldAmount,
+    double newAmount,
+    String reason, {
+    String? category,
+  }) async {
     final date = state.selectedDate;
 
     // Cập nhật tại chỗ trong danh sách đang hiển thị
     final itemIndex = state.expenses.indexWhere((e) => e.id == expenseId);
     if (itemIndex != -1) {
       final updatedExpenses = List<DailyExpenseModel>.from(state.expenses)
-        ..[itemIndex] = state.expenses[itemIndex].copyWith(name: reason, amount: newAmount);
+        ..[itemIndex] = state.expenses[itemIndex].copyWith(
+          name: reason,
+          amount: newAmount,
+          category: category,
+        );
       state = state.copyWith(expenses: updatedExpenses);
     }
 
-    final success = await _service.updateUnexpectedExpense(expenseId, newAmount, reason, date);
+    final success = await _service.updateUnexpectedExpense(
+      expenseId,
+      newAmount,
+      reason,
+      date,
+      category: category,
+    );
     if (!success) {
       await _cacheService.addPendingAction({
         'type': 'update_unexpected',
@@ -213,6 +237,7 @@ class DailyCheckInController extends StateNotifier<DailyHomeState> {
         'oldAmount': oldAmount,
         'amount': newAmount,
         'reason': reason,
+        if (category != null) 'category': category,
         'date': date.toIso8601String().substring(0, 10),
       });
     }

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_text_styles.dart';
+import '../../../core/theme/app_theme.dart';
 import '../../budget_setup/controllers/budget_plan_controller.dart';
 import '../controllers/auth_controller.dart';
 import 'sign_up_screen.dart';
@@ -75,9 +76,9 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
             return Padding(
               padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
               child: Container(
-                decoration: const BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+                decoration: BoxDecoration(
+                  color: ctx.cardBg,
+                  borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
                 ),
                 padding: const EdgeInsets.fromLTRB(24, 20, 24, 32),
                 child: Column(
@@ -214,6 +215,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                                   final success = await ref
                                       .read(authControllerProvider.notifier)
                                       .sendPasswordResetEmail(email);
+                                  if (!ctx.mounted) return;
                                   if (success) {
                                     setSheetState(() {
                                       isSubmitting = false;
@@ -221,7 +223,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                                     });
                                   } else {
                                     setSheetState(() => isSubmitting = false);
-                                    if (ctx.mounted) {
+                                    if (mounted) {
                                       final err = ref.read(authControllerProvider).errorMessage;
                                       ScaffoldMessenger.of(context).showSnackBar(
                                         SnackBar(
@@ -249,7 +251,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
           },
         );
       },
-    );
+    ).whenComplete(() => resetEmailController.dispose());
   }
 
   @override
@@ -257,7 +259,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
     final authState = ref.watch(authControllerProvider);
 
     return Scaffold(
-      backgroundColor: AppColors.scaffoldBackground,
+      backgroundColor: context.scaffoldBg,
       appBar: AppBar(
         leading: IconButton(
           icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 20),
@@ -275,11 +277,11 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                 width: 64,
                 height: 64,
                 decoration: BoxDecoration(
-                  color: Colors.white,
+                  color: context.cardBg,
                   borderRadius: BorderRadius.circular(20),
                   boxShadow: [
                     BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.04),
+                      color: Colors.black.withValues(alpha: context.isDark ? 0.2 : 0.04),
                       blurRadius: 10,
                       offset: const Offset(0, 4),
                     ),
@@ -294,14 +296,14 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
               const SizedBox(height: 20),
               Text(
                 'Chào mừng trở lại',
-                style: AppTextStyles.headingLarge(color: AppColors.textPrimary).copyWith(
+                style: AppTextStyles.headingLarge(color: context.textPrimary).copyWith(
                   fontSize: 24,
                 ),
               ),
               const SizedBox(height: 6),
               Text(
                 'Tiếp tục hành trình tài chính của bạn',
-                style: AppTextStyles.bodyMedium(color: AppColors.textSecondary),
+                style: AppTextStyles.bodyMedium(color: context.textSecondary),
               ),
               const SizedBox(height: 28),
 
@@ -309,8 +311,9 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
               Container(
                 padding: const EdgeInsets.all(20),
                 decoration: BoxDecoration(
-                  color: Colors.white,
+                  color: context.cardBg,
                   borderRadius: BorderRadius.circular(24),
+                  border: context.isDark ? Border.all(color: context.borderCol) : null,
                   boxShadow: [
                     BoxShadow(
                       color: Colors.black.withValues(alpha: 0.03),
@@ -458,16 +461,25 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                       child: Row(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          Image.network(
-                            'https://upload.wikimedia.org/wikipedia/commons/5/53/Google_%22G%22_Logo.svg',
-                            width: 20,
-                            height: 20,
-                            errorBuilder: (_, __, ___) => const Icon(Icons.g_mobiledata, color: Colors.red),
+                          Container(
+                            width: 22,
+                            height: 22,
+                            decoration: const BoxDecoration(
+                              color: Color(0xFFFEE2E2),
+                              shape: BoxShape.circle,
+                            ),
+                            child: const Center(
+                              child: Icon(
+                                Icons.g_mobiledata_rounded,
+                                color: Color(0xFFDB4437),
+                                size: 20,
+                              ),
+                            ),
                           ),
                           const SizedBox(width: 10),
                           Text(
                             'Đăng nhập bằng Google',
-                            style: AppTextStyles.bodyLarge(color: AppColors.textPrimary).copyWith(
+                            style: AppTextStyles.bodyLarge(color: context.textPrimary).copyWith(
                               fontWeight: FontWeight.w600,
                               fontSize: 14,
                             ),

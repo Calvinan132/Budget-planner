@@ -2,8 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_text_styles.dart';
+import '../../../core/theme/app_theme.dart';
+import '../../../core/services/app_time_service.dart';
 import '../../../core/utils/currency_formatter.dart';
-import '../../../core/utils/date_helper.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../../../core/widgets/user_avatar.dart';
 import '../../../core/widgets/app_drawer.dart';
@@ -18,28 +19,29 @@ class PlanOverviewScreen extends ConsumerWidget {
     final planState = ref.watch(budgetPlanControllerProvider);
     final plan = planState.plan;
     final user = ref.watch(authControllerProvider).user;
+    final appTime = ref.watch(appTimeProvider);
 
     return Scaffold(
-      backgroundColor: AppColors.scaffoldBackground,
+      backgroundColor: context.scaffoldBg,
       drawer: const AppDrawer(),
       appBar: AppBar(
         leading: Builder(
           builder: (context) {
             if (Navigator.canPop(context)) {
               return IconButton(
-                icon: const Icon(Icons.arrow_back_rounded, color: AppColors.primaryDark),
+                icon: Icon(Icons.arrow_back_rounded, color: context.brandText),
                 onPressed: () => Navigator.pop(context),
               );
             }
             return IconButton(
-              icon: const Icon(Icons.menu_rounded, color: AppColors.primaryDark),
+              icon: Icon(Icons.menu_rounded, color: context.brandText),
               onPressed: () => Scaffold.of(context).openDrawer(),
             );
           },
         ),
         title: Text(
           'Financial Serenity',
-          style: AppTextStyles.headingMedium(color: AppColors.primaryDark).copyWith(
+          style: AppTextStyles.headingMedium(color: context.brandText).copyWith(
             fontSize: 18,
           ),
         ),
@@ -48,7 +50,7 @@ class PlanOverviewScreen extends ConsumerWidget {
             Padding(
               padding: const EdgeInsets.only(right: 8.0),
               child: IconButton(
-                icon: const Icon(Icons.edit_rounded, color: AppColors.primaryDark),
+                icon: Icon(Icons.edit_rounded, color: context.brandText),
                 onPressed: () {
                   Navigator.pushNamed(
                     context,
@@ -76,14 +78,14 @@ class PlanOverviewScreen extends ConsumerWidget {
           children: [
             Text(
               'Kế hoạch tổng thể',
-              style: AppTextStyles.headingLarge(color: AppColors.textPrimary).copyWith(
+              style: AppTextStyles.headingLarge(color: context.textPrimary).copyWith(
                 fontSize: 22,
               ),
             ),
             const SizedBox(height: 4),
             Text(
-              'Your budget overview for maintaining financial serenity.',
-              style: AppTextStyles.bodyMedium(color: AppColors.textSecondary).copyWith(
+              'Tổng quan ngân sách để duy trì sự thanh thản tài chính.',
+              style: AppTextStyles.bodyMedium(color: context.textSecondary).copyWith(
                 fontSize: 13,
               ),
             ),
@@ -94,9 +96,9 @@ class PlanOverviewScreen extends ConsumerWidget {
               width: double.infinity,
               padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 20),
               decoration: BoxDecoration(
-                color: Colors.white,
+                color: context.cardBg,
                 borderRadius: BorderRadius.circular(24),
-                border: Border.all(color: AppColors.borderLight, width: 0.8),
+                border: Border.all(color: context.borderCol, width: 0.8),
                 boxShadow: [
                   BoxShadow(
                     color: Colors.black.withValues(alpha: 0.02),
@@ -120,7 +122,7 @@ class PlanOverviewScreen extends ConsumerWidget {
                     CurrencyFormatter.formatVND(
                       (plan?.initialBudget != null && plan!.initialBudget > 0)
                           ? plan.initialBudget
-                          : (plan?.totalMonthlyBudget ?? 0),
+                          : (plan?.totalPlannedForRemainingDays ?? 0),
                     ),
                     style: AppTextStyles.headingLarge(color: AppColors.primaryDark).copyWith(
                       fontSize: 28,
@@ -129,7 +131,7 @@ class PlanOverviewScreen extends ConsumerWidget {
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    'Dự tính chi: ${CurrencyFormatter.formatVND(plan?.totalPlanned ?? 0)} • Mục tiêu tiết kiệm: ${CurrencyFormatter.formatVND(plan?.savedAmount ?? 0)}',
+                    'Dự tính chi (${appTime.remainingDays} ngày): ${CurrencyFormatter.formatVND(plan?.totalPlanned ?? 0)} • Mục tiêu tiết kiệm: ${CurrencyFormatter.formatVND(plan?.savedAmount ?? 0)}',
                     style: AppTextStyles.bodyMedium(color: AppColors.textSecondary).copyWith(fontSize: 12),
                     textAlign: TextAlign.center,
                   ),
@@ -160,7 +162,7 @@ class PlanOverviewScreen extends ConsumerWidget {
 
             // Card Kịch bản tính theo số ngày còn lại trong tháng
             if (plan != null) ...[
-              _buildRemainingDaysScenarioCard(context, plan),
+              _buildRemainingDaysScenarioCard(context, plan, appTime),
               const SizedBox(height: 20),
             ],
 
@@ -264,85 +266,91 @@ class PlanOverviewScreen extends ConsumerWidget {
   }
 
   Widget _buildExpenseGroupCard(List<_ExpenseDisplayItem> items) {
-    return Container(
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: AppColors.borderLight, width: 0.8),
-      ),
-      child: Column(
-        children: items.asMap().entries.map((entry) {
-          final idx = entry.key;
-          final item = entry.value;
+    return Builder(
+      builder: (context) => Container(
+        decoration: BoxDecoration(
+          color: context.cardBg,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: context.borderCol, width: 0.8),
+        ),
+        child: Column(
+          children: items.asMap().entries.map((entry) {
+            final idx = entry.key;
+            final item = entry.value;
 
-          return Column(
-            children: [
-              Padding(
-                padding: const EdgeInsets.all(14.0),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 44,
-                      height: 44,
-                      decoration: BoxDecoration(
-                        color: item.iconBg,
-                        shape: BoxShape.circle,
+            return Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.all(14.0),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 44,
+                        height: 44,
+                        decoration: BoxDecoration(
+                          color: context.isDark
+                              ? item.iconColor.withValues(alpha: 0.18)
+                              : item.iconBg,
+                          shape: BoxShape.circle,
+                        ),
+                        child: Icon(item.icon, color: item.iconColor, size: 22),
                       ),
-                      child: Icon(item.icon, color: item.iconColor, size: 22),
-                    ),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            item.title,
-                            style: AppTextStyles.bodyLarge(color: AppColors.textPrimary).copyWith(
-                              fontWeight: FontWeight.bold,
-                              fontSize: 15,
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              item.title,
+                              style: AppTextStyles.bodyLarge(color: context.textPrimary).copyWith(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 15,
+                              ),
                             ),
-                          ),
-                          Text(
-                            item.subtitle,
-                            style: AppTextStyles.bodyMedium(color: AppColors.textSecondary).copyWith(
-                              fontSize: 12,
+                            Text(
+                              item.subtitle,
+                              style: AppTextStyles.bodyMedium(color: context.textSecondary).copyWith(
+                                fontSize: 12,
+                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
-                    ),
-                    Text(
-                      CurrencyFormatter.formatVND(item.amount),
-                      style: AppTextStyles.bodyLarge(color: AppColors.textPrimary).copyWith(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 15,
+                      Text(
+                        CurrencyFormatter.formatVND(item.amount),
+                        style: AppTextStyles.bodyLarge(color: context.textPrimary).copyWith(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 15,
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
-              if (idx < items.length - 1)
-                const Divider(height: 1, color: AppColors.borderLight, indent: 70),
-            ],
-          );
-        }).toList(),
+                if (idx < items.length - 1)
+                  Divider(height: 1, color: context.borderCol, indent: 70),
+              ],
+            );
+          }).toList(),
+        ),
       ),
     );
   }
 
   Widget _buildEmptySection(String text) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.borderLight, width: 0.8),
-      ),
-      child: Center(
-        child: Text(
-          text,
-          style: AppTextStyles.bodyMedium(color: AppColors.textMuted).copyWith(fontSize: 13),
+    return Builder(
+      builder: (context) => Container(
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 16),
+        decoration: BoxDecoration(
+          color: context.cardBg,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: context.borderCol, width: 0.8),
+        ),
+        child: Center(
+          child: Text(
+            text,
+            style: AppTextStyles.bodyMedium(color: AppColors.textMuted).copyWith(fontSize: 13),
+          ),
         ),
       ),
     );
@@ -374,26 +382,25 @@ class PlanOverviewScreen extends ConsumerWidget {
     return Icons.payments_outlined;
   }
 
-  Widget _buildRemainingDaysScenarioCard(BuildContext context, BudgetPlanModel plan) {
-    final now = DateTime.now();
-    final remainingDays = DateHelper.getRemainingDaysInMonth(now);
-    final totalDaysInMonth = DateHelper.getDaysInMonth(now.year, now.month);
-    final passedDays = totalDaysInMonth - remainingDays;
+  Widget _buildRemainingDaysScenarioCard(BuildContext context, BudgetPlanModel plan, AppTimeContext appTime) {
+    final remainingDays = appTime.remainingDays;
+    final totalDaysInMonth = appTime.daysInMonth;
+    final passedDays = appTime.passedDays;
 
-    final effectiveBudget = plan.initialBudget > 0 ? plan.initialBudget : plan.totalMonthlyBudget;
-    final dailyBudget = effectiveBudget / totalDaysInMonth;
+    final effectiveBudget = plan.initialBudget > 0 ? plan.initialBudget : plan.totalPlannedForRemainingDays;
+    // TÍNH TIỀN CHỈ THEO SỐ NGÀY CÒN LẠI TRONG THÁNG (bao gồm cả chi phí tuần & cố định)
+    final dailyBudget = appTime.calculateDailyBudget(effectiveBudget);
     final dailyPlanned = plan.totalDailyPerDay;
-    final plannedForRemainingDays = plan.calculatePlannedForDays(remainingDays, includeFixed: false);
-    final savingsPerDay = (dailyBudget - dailyPlanned).clamp(0.0, double.infinity);
-    final remainingSavingsPotential = savingsPerDay * remainingDays;
+    final plannedForRemainingDays = plan.calculatePlannedForDays(remainingDays, true);
+    final remainingSavingsPotential = (effectiveBudget - plannedForRemainingDays).clamp(0.0, double.infinity);
 
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: context.cardBg,
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
+        border: Border.all(color: context.borderCol),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withValues(alpha: 0.02),
@@ -516,13 +523,14 @@ class PlanOverviewScreen extends ConsumerWidget {
     required IconData icon,
     required Color color,
   }) {
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: const Color(0xFFF8FAFC),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
-      ),
+    return Builder(
+      builder: (context) => Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: context.subtleSurface,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: context.borderCol),
+        ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -557,6 +565,7 @@ class PlanOverviewScreen extends ConsumerWidget {
             overflow: TextOverflow.ellipsis,
           ),
         ],
+      ),
       ),
     );
   }

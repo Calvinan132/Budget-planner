@@ -1,8 +1,9 @@
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import '../../../models/daily_expense_model.dart';
-import '../../../models/budget_plan_model.dart';
+import '../../models/daily_expense_model.dart';
+import '../../models/budget_plan_model.dart';
+import 'app_time_service.dart';
 
 class OfflineCacheService {
   static const String _keyDailyExpenses = 'offline_daily_expenses';
@@ -16,6 +17,8 @@ class OfflineCacheService {
   factory OfflineCacheService() => _instance;
   OfflineCacheService._internal();
 
+  Future<void> _queueLock = Future.value();
+
   /// Cache today's expenses and balance
   Future<void> cacheTodayData({
     required List<DailyExpenseModel> expenses,
@@ -25,7 +28,7 @@ class OfflineCacheService {
     try {
       final prefs = await SharedPreferences.getInstance();
       final expensesJson = jsonEncode(expenses.map((e) => e.toJson()).toList());
-      final todayStr = DateTime.now().toIso8601String().substring(0, 10);
+      final todayStr = AppTimeService.current.todayIsoDate;
 
       await prefs.setString(_keyDailyExpenses, expensesJson);
       await prefs.setDouble(_keyPiggySavings, piggyBankSavings);
@@ -41,7 +44,7 @@ class OfflineCacheService {
     try {
       final prefs = await SharedPreferences.getInstance();
       final cachedDate = prefs.getString(_keyDailyDate);
-      final todayStr = DateTime.now().toIso8601String().substring(0, 10);
+      final todayStr = AppTimeService.current.todayIsoDate;
 
       // Only return if cache is from today
       if (cachedDate != todayStr) {
@@ -49,8 +52,8 @@ class OfflineCacheService {
       }
 
       final expensesJson = prefs.getString(_keyDailyExpenses);
-      final piggySavings = prefs.getDouble(_keyPiggySavings) ?? 240000;
-      final savingsGoal = prefs.getDouble(_keySavingsGoal) ?? 500000;
+      final piggySavings = prefs.getDouble(_keyPiggySavings) ?? 0.0;
+      final savingsGoal = prefs.getDouble(_keySavingsGoal) ?? 0.0;
 
       if (expensesJson == null) return null;
 
@@ -91,18 +94,22 @@ class OfflineCacheService {
     }
   }
 
-  /// Enqueue an action to be synchronized when back online
-  Future<void> addPendingAction(Map<String, dynamic> action) async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final actions = await getPendingActions();
-      action['createdAt'] = DateTime.now().toIso8601String();
-      actions.add(action);
-      await prefs.setString(_keyPendingActions, jsonEncode(actions));
-      debugPrint('[OfflineCacheService] Enqueued offline action: ${action['type']} (Total: ${actions.length})');
-    } catch (e) {
-      debugPrint('[OfflineCacheService] addPendingAction error: $e');
-    }
+  /// Enqueue an action to be synchronized when back online (serialized to avoid race conditions)
+  Future<void> addPendingAction(Map<String, dynamic> action) {
+    final entry = Map<String, dynamic>.from(action)
+      ..['createdAt'] = DateTime.now().toIso8601String();
+    _queueLock = _queueLock.then((_) async {
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        final actions = await getPendingActions();
+        actions.add(entry);
+        await prefs.setString(_keyPendingActions, jsonEncode(actions));
+        debugPrint('[OfflineCacheService] Enqueued offline action: ${entry['type']} (Total: ${actions.length})');
+      } catch (e) {
+        debugPrint('[OfflineCacheService] addPendingAction error: $e');
+      }
+    });
+    return _queueLock;
   }
 
   /// Get all pending offline actions
@@ -122,11 +129,5 @@ class OfflineCacheService {
   Future<void> clearPendingActions() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_keyPendingActions);
-  }
-
-  /// Check if there are pending actions
-  Future<bool> hasPendingActions() async {
-    final actions = await getPendingActions();
-    return actions.isNotEmpty;
   }
 }

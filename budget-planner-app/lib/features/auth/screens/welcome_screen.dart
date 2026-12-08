@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_text_styles.dart';
+import '../../../core/theme/app_theme.dart';
 import '../../budget_setup/controllers/budget_plan_controller.dart';
 import '../controllers/auth_controller.dart';
 import 'sign_in_screen.dart';
@@ -15,7 +16,7 @@ class WelcomeScreen extends ConsumerWidget {
     final authState = ref.watch(authControllerProvider);
 
     return Scaffold(
-      backgroundColor: AppColors.scaffoldBackground,
+      backgroundColor: context.scaffoldBg,
       body: SafeArea(
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 24.0, vertical: 20.0),
@@ -51,7 +52,7 @@ class WelcomeScreen extends ConsumerWidget {
               Text(
                 'Chào mừng bạn đến với',
                 textAlign: TextAlign.center,
-                style: AppTextStyles.headingSmall(color: AppColors.textPrimary).copyWith(
+                style: AppTextStyles.headingSmall(color: context.textPrimary).copyWith(
                   fontWeight: FontWeight.w600,
                   fontSize: 18,
                 ),
@@ -60,7 +61,7 @@ class WelcomeScreen extends ConsumerWidget {
               Text(
                 'Budget Planner',
                 textAlign: TextAlign.center,
-                style: AppTextStyles.headingLarge(color: AppColors.primaryDark).copyWith(
+                style: AppTextStyles.headingLarge(color: context.brandText).copyWith(
                   fontSize: 32,
                   fontWeight: FontWeight.w800,
                   letterSpacing: -0.5,
@@ -86,13 +87,13 @@ class WelcomeScreen extends ConsumerWidget {
                   children: [
                     ElevatedButton(
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: Colors.white,
-                        foregroundColor: AppColors.textPrimary,
+                        backgroundColor: context.cardBg,
+                        foregroundColor: context.textPrimary,
                         elevation: 1,
                         minimumSize: const Size(double.infinity, 54),
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(28),
-                          side: const BorderSide(color: AppColors.borderLight),
+                          side: BorderSide(color: context.borderCol),
                         ),
                       ),
                       onPressed: () async {
@@ -118,20 +119,21 @@ class WelcomeScreen extends ConsumerWidget {
                             width: 24,
                             height: 24,
                             decoration: const BoxDecoration(
+                              color: Color(0xFFFEE2E2),
                               shape: BoxShape.circle,
                             ),
-                            child: Image.network(
-                              'https://upload.wikimedia.org/wikipedia/commons/5/53/Google_%22G%22_Logo.svg',
-                              width: 22,
-                              height: 22,
-                              errorBuilder: (context, error, stackTrace) =>
-                                  const Icon(Icons.g_mobiledata, color: Colors.red, size: 28),
+                            child: const Center(
+                              child: Icon(
+                                Icons.g_mobiledata_rounded,
+                                color: Color(0xFFDB4437),
+                                size: 22,
+                              ),
                             ),
                           ),
                           const SizedBox(width: 12),
                           Text(
                             'Đăng nhập bằng Google',
-                            style: AppTextStyles.button(color: AppColors.textPrimary).copyWith(
+                            style: AppTextStyles.button(color: context.textPrimary).copyWith(
                               fontWeight: FontWeight.w600,
                             ),
                           ),

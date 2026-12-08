@@ -1,4 +1,5 @@
 import 'package:intl/intl.dart';
+import '../services/app_time_service.dart';
 
 class DateHelper {
   static String formatMonthYear(DateTime date) {
@@ -15,8 +16,7 @@ class DateHelper {
   }
 
   static String getTodayFormatted() {
-    final now = DateTime.now();
-    return 'Hôm nay, ${now.day} tháng ${now.month}';
+    return AppTimeService.current.formattedTodayFull;
   }
 
   static bool isSameDay(DateTime a, DateTime b) =>
@@ -27,10 +27,12 @@ class DateHelper {
     return DateTime(year, month + 1, 0).day;
   }
 
-  /// Số ngày còn lại trong tháng (tính cả hôm nay)
+  /// Số ngày còn lại trong tháng (tính cả hôm nay) - Dùng giá trị Global
   static int getRemainingDaysInMonth([DateTime? date]) {
-    final now = date ?? DateTime.now();
-    final totalDays = getDaysInMonth(now.year, now.month);
-    return (totalDays - now.day + 1).clamp(1, totalDays);
+    if (date == null) {
+      return AppTimeService.current.remainingDays;
+    }
+    final totalDays = getDaysInMonth(date.year, date.month);
+    return (totalDays - date.day + 1).clamp(1, totalDays);
   }
 }

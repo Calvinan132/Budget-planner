@@ -152,6 +152,12 @@ src/
 - [x] Push notification nhắc check-in hàng ngày 21:00, chuyển pending→completed lúc 23:59
 - [x] Cache cục bộ cho chế độ offline
 - [x] Fallback in-memory backend khi Firestore không kết nối được
+- [x] **[Mới - Nhóm 1]** Hệ thống Danh mục & Tự động phân loại thông minh (`ExpenseCategory.detect`)
+- [x] **[Mới - Nhóm 1]** Quét / Dán hóa đơn & Biến động số dư SMS ngân hàng (`SmartExpenseParserService`)
+- [x] **[Mới - Nhóm 1]** Biểu đồ tỷ trọng chi tiêu theo danh mục trên Báo cáo tháng (`CategoryBreakdownCard`)
+- [x] **[Mới - Nhóm 2]** Cân đối ngân sách linh hoạt (`RemainingDaysBudgetCard` + `SmartRebalanceSheet`)
+- [x] **[Mới - Nhóm 2]** Hũ tiết kiệm đa mục tiêu (`SavingsGoalModel` + `MultiGoalManagerSheet`)
+- [x] **[Mới - Nhóm 2]** Quỹ dự phòng chi phát sinh (`contingencyBuffer` BE + `ContingencyBufferCard` FE)
 
 ---
 
@@ -333,4 +339,33 @@ Dự án được phát triển bởi nhóm Budget Planner. Mã nguồn sử d�
    - Sửa `PlanOverviewScreen`: Đã loại bỏ danh sách khoản chi tĩnh ("Ăn uống 300k, Thuê nhà 8tr..."), thay thế bằng danh sách thực tế từ `plan.dailyRoutines`, `plan.weeklyRoutines`, và `plan.monthlyFixed`.
 5. **Kéo để làm mới (Pull-to-refresh) cho Báo cáo:**
    - Thêm `RefreshIndicator` trên `MonthlyReportScreen` để người dùng chủ động tải lại dữ liệu mới nhất từ backend.
+
+---
+
+### 11.5 Hoàn thành Tính năng Nhóm 1 & Nhóm 2 (2026-11-13)
+
+#### 🚀 Nhóm 1: Micro-actions & Trực quan hóa
+1. **Hệ thống Danh mục & Tự động nhận diện (`ExpenseCategory`):**
+   - 7 danh mục chuẩn: Ăn uống (`food`), Đi lại (`transport`), Hóa đơn (`bills`), Mua sắm (`shopping`), Giải trí (`entertainment`), Sức khỏe (`health`), Khác (`other`).
+   - Tự động map từ khóa tiếng Việt (cơm, phở, bún, grab, xăng, điện, nước, shopee...) gán đúng icon và màu sắc cho các thẻ chi tiêu.
+2. **Quét / Dán hóa đơn & Biến động số dư SMS ngân hàng (`SmartExpenseParserService`):**
+   - Hỗ trợ bóc tách tin nhắn SMS ngân hàng (VCB, TCB, MB, MoMo...) và cú pháp nhập nhanh (VD: "ăn trưa 45k", "đổ xăng 60k").
+   - Giao diện `SmartReceiptScannerSheet`: Cho phép dán clipboard hoặc gõ nhanh, AI bóc tách trực tiếp Số tiền + Lý do + Danh mục chỉ với 1-chạm.
+3. **Phân bổ chi tiêu danh mục (`CategoryBreakdownCard`):**
+   - Tích hợp thanh tỷ trọng đa sắc trên Báo cáo tháng (`MonthlyReportScreen`) kèm danh sách chi tiết số tiền và tỷ lệ % từng nhóm danh mục.
+
+#### 💡 Nhóm 2: Quản lý ngân sách thông minh & Hành vi
+4. **Cân đối ngân sách linh hoạt (Dynamic Daily Re-balancing):**
+   - Cập nhật `RemainingDaysBudgetCard`: Tính hạn mức chi tiêu an toàn thực tế mỗi ngày còn lại `(totalPlanned - actualSpent) / remainingDays`.
+   - Cảnh báo trạng thái theo màu sắc: Dư dả an toàn (Xanh) vs Cần thắt chặt (Cam) vs Bội chi (Đỏ).
+   - Bottom sheet `SmartRebalanceSheet`: Hiển thị chi tiết số tiền còn lại, số ngày còn lại và mẹo cân đối chi tiêu thông minh.
+5. **Hũ tiết kiệm đa mục tiêu (Multi-Goal Piggy Banks):**
+   - Model `SavingsGoalModel` & controller `SavingsGoalsController` lưu trữ bền vững qua `SharedPreferences`.
+   - Cho phép tạo nhiều hũ mục tiêu (Du lịch, Quỹ khẩn cấp, Mua sắm...) và chọn hũ đang nuôi (`activeGoal`).
+   - Tự động rót tiền vào hũ active khi người dùng check-in "Không tiêu" (Skipped) kèm thông báo khích lệ.
+   - Thẻ `PiggyBankCard` hiển thị huy hiệu mục tiêu active, chạm vào mở modal `MultiGoalManagerSheet`.
+6. **Quỹ dự phòng chi phát sinh (Contingency Buffer Pool):**
+   - Backend `plan.model.ts` & `planService.ts`: Bổ sung trường `contingencyBuffer` (mặc định 10% ngân sách hoặc do người dùng đặt).
+   - Giao diện `ContingencyBufferCard` & hiển thị quỹ dự phòng trong `UnexpectedExpenseSheet` giúp người dùng luôn an tâm có lớp đệm tài chính.
+
 

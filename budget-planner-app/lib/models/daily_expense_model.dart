@@ -1,3 +1,5 @@
+import '../core/constants/expense_categories.dart';
+
 class DailyExpenseModel {
   final String id;
   final String name;
@@ -21,15 +23,24 @@ class DailyExpenseModel {
 
   bool get isCompleted => status == 'completed';
   bool get isSkipped => status == 'skipped';
+  ExpenseCategory get categoryInfo => ExpenseCategory.fromId(category);
 
   factory DailyExpenseModel.fromJson(Map<String, dynamic> json) {
+    final name = json['name'] ?? json['reason'] ?? '';
+    String cat = json['category'] ?? '';
+    if (cat.isEmpty || cat == 'general' || cat == 'unexpected') {
+      cat = ExpenseCategory.detect(name).id;
+    }
+
     return DailyExpenseModel(
       id: json['id'] ?? json['_id'] ?? '',
-      name: json['name'] ?? json['reason'] ?? '',
+      name: name,
       amount: (json['amount'] as num?)?.toDouble() ?? 0.0,
-      category: json['category'] ?? (json['isUnexpected'] == true ? 'unexpected' : 'general'),
+      category: cat,
       status: json['status'] ?? 'pending',
-      date: json['date'] != null ? DateTime.parse(json['date']) : DateTime.now(),
+      date: json['date'] != null
+          ? (DateTime.tryParse(json['date'].toString()) ?? DateTime.now())
+          : DateTime.now(),
       isUnexpected: json['isUnexpected'] ?? false,
       note: json['note'] ?? json['reason'],
     );

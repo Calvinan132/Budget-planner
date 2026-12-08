@@ -10,8 +10,10 @@ class NotificationService {
   FirebaseMessaging? _messaging;
   final FlutterLocalNotificationsPlugin _localNotifications = FlutterLocalNotificationsPlugin();
   bool _isInitialized = false;
+  bool get isInitialized => _isInitialized;
 
   Future<void> initialize() async {
+    if (_isInitialized) return;
     try {
       if (Firebase.apps.isEmpty) {
         return;

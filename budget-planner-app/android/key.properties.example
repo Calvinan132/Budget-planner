@@ -1,0 +1,5 @@
+# Copy file này thành android/key.properties (KHÔNG commit lên Git)
+storePassword=YOUR_KEYSTORE_PASSWORD
+keyPassword=YOUR_KEY_PASSWORD
+keyAlias=upload
+storeFile=../upload-keystore.jks

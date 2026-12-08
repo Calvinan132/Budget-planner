@@ -1,3 +1,5 @@
+import '../core/utils/date_helper.dart';
+
 class RoutineItem {
   String id;
   String name;
@@ -44,6 +46,7 @@ class BudgetPlanModel {
   final double totalPlanned;  // Tổng chi phí dự kiến (theo activeDays, từ server)
   final double actualSpent;
   final double savedAmount;
+  final double contingencyBuffer; // Quỹ dự phòng chi phát sinh (Nhóm 2)
   final bool isLocked;
 
   BudgetPlanModel({
@@ -58,26 +61,26 @@ class BudgetPlanModel {
     this.totalPlanned = 0.0,
     this.actualSpent = 0.0,
     this.savedAmount = 0.0,
+    this.contingencyBuffer = 0.0,
     this.isLocked = true,
   });
 
-  /// Tính toán tổng chi phí theo toàn bộ 30 ngày (chỉ dùng để tham khảo, không hiển thị cho user)
-  double get totalMonthlyBudget {
-    double dailyTotal = dailyRoutines.fold(0, (sum, item) => sum + (item.amount * 30));
-    double weeklyTotal = weeklyRoutines.fold(0, (sum, item) => sum + (item.amount * item.frequencyPerWeek * 4.33));
-    double fixedTotal = monthlyFixed.fold(0, (sum, item) => sum + item.amount);
+  /// Tính toán tổng chi phí kế hoạch CHỈ THEO SỐ NGÀY CÒN LẠI TRONG THÁNG
+  double calculatePlannedForDays([int? days, bool includeFixed = true]) {
+    final int effectiveDays = days ?? (activeDays > 0 ? activeDays : DateHelper.getRemainingDaysInMonth());
+    final double dailyTotal = dailyRoutines.fold(0, (sum, item) => sum + (item.amount * effectiveDays));
+    final double weeks = effectiveDays / 7.0;
+    final double weeklyTotal = weeklyRoutines.fold(
+        0, (sum, item) => sum + (item.amount * item.frequencyPerWeek * weeks));
+    final double fixedTotal = includeFixed ? monthlyFixed.fold(0, (sum, item) => sum + item.amount) : 0;
     return dailyTotal + weeklyTotal + fixedTotal;
   }
 
-  /// Tính toán tổng chi phí kế hoạch cho một số ngày cụ thể (vd: số ngày còn lại trong tháng)
-  double calculatePlannedForDays(int days, {bool includeFixed = true}) {
-    double dailyTotal = dailyRoutines.fold(0, (sum, item) => sum + (item.amount * days));
-    double weeks = days / 7.0;
-    double weeklyTotal = weeklyRoutines.fold(
-        0, (sum, item) => sum + (item.amount * item.frequencyPerWeek * weeks));
-    double fixedTotal = includeFixed ? monthlyFixed.fold(0, (sum, item) => sum + item.amount) : 0;
-    return dailyTotal + weeklyTotal + fixedTotal;
-  }
+  /// Tổng chi phí dự kiến tính theo số ngày còn lại trong tháng
+  double get totalPlannedForRemainingDays => calculatePlannedForDays();
+
+  /// Alias tương thích: trả về chi phí tính theo số ngày còn lại
+  double get totalMonthlyBudget => totalPlannedForRemainingDays;
 
   /// Tổng chi tiêu hàng ngày trên 1 ngày đơn lẻ
   double get totalDailyPerDay {
@@ -106,6 +109,7 @@ class BudgetPlanModel {
       totalPlanned: (json['totalPlanned'] as num?)?.toDouble() ?? 0.0,
       actualSpent: (json['actualSpent'] as num?)?.toDouble() ?? 0.0,
       savedAmount: (json['savedAmount'] as num?)?.toDouble() ?? 0.0,
+      contingencyBuffer: (json['contingencyBuffer'] as num?)?.toDouble() ?? 0.0,
       isLocked: json['isLocked'] ?? true,
     );
   }
@@ -119,9 +123,10 @@ class BudgetPlanModel {
       'weeklyRoutines': weeklyRoutines.map((e) => e.toJson()).toList(),
       'monthlyFixed': monthlyFixed.map((e) => e.toJson()).toList(),
       'initialBudget': initialBudget > 0 ? initialBudget : totalPlanned,
-      'totalPlanned': totalPlanned > 0 ? totalPlanned : totalMonthlyBudget,
+      'totalPlanned': totalPlanned > 0 ? totalPlanned : totalPlannedForRemainingDays,
       'actualSpent': actualSpent,
       'savedAmount': savedAmount,
+      'contingencyBuffer': contingencyBuffer,
       'isLocked': isLocked,
     };
   }

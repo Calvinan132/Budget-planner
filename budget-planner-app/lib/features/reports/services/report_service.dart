@@ -1,4 +1,5 @@
 import '../../../core/constants/api_endpoints.dart';
+import '../../../core/constants/expense_categories.dart';
 import '../../../core/network/dio_client.dart';
 import '../../../models/daily_expense_model.dart';
 import '../../../models/report_model.dart';
@@ -40,23 +41,24 @@ class ReportService {
 
       for (final item in (logMap['items'] as List<dynamic>? ?? const <dynamic>[])) {
         final m = Map<String, dynamic>.from(item as Map);
-        list.add(DailyExpenseModel(
-          id: (m['id'] ?? '') as String,
-          name: (m['name'] ?? '') as String,
-          amount: (m['amount'] as num?)?.toDouble() ?? 0.0,
-          category: m['category'] as String? ?? 'general',
-          status: m['status'] as String? ?? 'pending',
-          date: logDate,
-        ));
+        list.add(DailyExpenseModel.fromJson({
+          ...m,
+          'date': logDate.toIso8601String(),
+        }));
       }
 
       for (final exp in (logMap['unexpectedExpenses'] as List<dynamic>? ?? const <dynamic>[])) {
         final m = Map<String, dynamic>.from(exp as Map);
+        final reason = (m['reason'] ?? 'Phát sinh') as String;
+        final rawCat = (m['category'] as String?)?.trim() ?? '';
+        final resolvedCat = (rawCat.isEmpty || rawCat == 'general' || rawCat == 'unexpected')
+            ? ExpenseCategory.detect(reason).id
+            : rawCat;
         list.add(DailyExpenseModel(
-          id: (m['id'] ?? '') as String,
-          name: (m['reason'] ?? 'Phát sinh') as String,
+          id: (m['id'] ?? m['_id'] ?? '').toString(),
+          name: reason,
           amount: (m['amount'] as num?)?.toDouble() ?? 0.0,
-          category: 'unexpected',
+          category: resolvedCat,
           status: 'completed',
           isUnexpected: true,
           date: logDate,

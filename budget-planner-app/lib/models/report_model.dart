@@ -1,4 +1,4 @@
-import '../../core/utils/currency_formatter.dart';
+import '../core/utils/currency_formatter.dart';
 
 class BehaviorLogItem {
   final String title;

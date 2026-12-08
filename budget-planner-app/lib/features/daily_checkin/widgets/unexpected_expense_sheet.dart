@@ -2,10 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_text_styles.dart';
+import '../../../core/constants/expense_categories.dart';
+import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/currency_formatter.dart';
 import '../../../models/daily_expense_model.dart';
 import '../controllers/daily_checkin_controller.dart';
 import '../../budget_setup/controllers/budget_plan_controller.dart';
+import 'smart_receipt_scanner_sheet.dart';
 
 class UnexpectedExpenseSheet extends ConsumerStatefulWidget {
   /// Truyền vào khoản chi phát sinh cần SỬA; null = thêm mới.
@@ -20,6 +23,8 @@ class UnexpectedExpenseSheet extends ConsumerStatefulWidget {
 class _UnexpectedExpenseSheetState extends ConsumerState<UnexpectedExpenseSheet> {
   String _amountStr = '0';
   final _reasonController = TextEditingController();
+  late ExpenseCategory _selectedCategory;
+  bool _isSubmitting = false;
 
   bool get _isEdit => widget.editingExpense != null;
 
@@ -30,11 +35,27 @@ class _UnexpectedExpenseSheetState extends ConsumerState<UnexpectedExpenseSheet>
     if (expense != null) {
       _amountStr = expense.amount.toStringAsFixed(0);
       _reasonController.text = expense.name;
+      _selectedCategory = expense.categoryInfo;
+    } else {
+      _selectedCategory = ExpenseCategory.other;
+    }
+
+    _reasonController.addListener(_onReasonChanged);
+  }
+
+  void _onReasonChanged() {
+    final text = _reasonController.text.trim();
+    if (text.isNotEmpty && !_isEdit) {
+      final detected = ExpenseCategory.detect(text);
+      if (detected.id != _selectedCategory.id) {
+        setState(() => _selectedCategory = detected);
+      }
     }
   }
 
   @override
   void dispose() {
+    _reasonController.removeListener(_onReasonChanged);
     _reasonController.dispose();
     super.dispose();
   }
@@ -47,21 +68,39 @@ class _UnexpectedExpenseSheetState extends ConsumerState<UnexpectedExpenseSheet>
         } else {
           _amountStr = '0';
         }
-      } else if (key == '.') {
-        if (!_amountStr.contains('.')) {
-          _amountStr += '.';
+      } else if (key == '000') {
+        if (_amountStr != '0' && _amountStr.length + 3 <= 12) {
+          _amountStr += '000';
         }
       } else {
         if (_amountStr == '0') {
           _amountStr = key;
-        } else {
+        } else if (_amountStr.length < 12) {
           _amountStr += key;
         }
       }
     });
   }
 
+  void _openSmartScanner() {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => SmartReceiptScannerSheet(
+        onApply: (amount, reason, category) {
+          setState(() {
+            _amountStr = amount.toStringAsFixed(0);
+            _reasonController.text = reason;
+            _selectedCategory = category;
+          });
+        },
+      ),
+    );
+  }
+
   void _submit() async {
+    if (_isSubmitting) return;
     final double amount = double.tryParse(_amountStr) ?? 0;
     final String reason = _reasonController.text.trim();
 
@@ -72,6 +111,8 @@ class _UnexpectedExpenseSheetState extends ConsumerState<UnexpectedExpenseSheet>
       return;
     }
 
+    setState(() => _isSubmitting = true);
+
     // Optimistic UI for Budget Plan (thêm: += amount; sửa: += chênh lệch)
     final budgetNotifier = ref.read(budgetPlanControllerProvider.notifier);
     final double delta = _isEdit ? amount - widget.editingExpense!.amount : amount;
@@ -79,17 +120,27 @@ class _UnexpectedExpenseSheetState extends ConsumerState<UnexpectedExpenseSheet>
 
     final controller = ref.read(dailyCheckInControllerProvider.notifier);
     final bool success;
-    if (_isEdit) {
-      final expense = widget.editingExpense!;
-      success = await controller.updateUnexpectedExpense(
-        expense.id,
-        expense.amount,
-        amount,
-        reason.isEmpty ? 'Phát sinh' : reason,
-      );
-    } else {
-      success = await controller.addUnexpectedExpense(
-          amount, reason.isEmpty ? 'Phát sinh' : reason);
+    try {
+      if (_isEdit) {
+        final expense = widget.editingExpense!;
+        success = await controller.updateUnexpectedExpense(
+          expense.id,
+          expense.amount,
+          amount,
+          reason.isEmpty ? 'Phát sinh' : reason,
+          category: _selectedCategory.id,
+        );
+      } else {
+        success = await controller.addUnexpectedExpense(
+          amount,
+          reason.isEmpty ? 'Phát sinh' : reason,
+          category: _selectedCategory.id,
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isSubmitting = false);
+      }
     }
 
     if (success && mounted) {
@@ -117,14 +168,18 @@ class _UnexpectedExpenseSheetState extends ConsumerState<UnexpectedExpenseSheet>
   @override
   Widget build(BuildContext context) {
     final double currentAmount = double.tryParse(_amountStr) ?? 0;
+    final plan = ref.watch(budgetPlanControllerProvider).plan;
+    final buffer = plan?.contingencyBuffer ?? 0.0;
 
-    return Container(
-      decoration: const BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-      ),
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-      child: SafeArea(
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+      child: Container(
+        decoration: BoxDecoration(
+          color: context.cardBg,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+        ),
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+        child: SafeArea(
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -140,40 +195,98 @@ class _UnexpectedExpenseSheetState extends ConsumerState<UnexpectedExpenseSheet>
               ),
               const SizedBox(height: 12),
 
-              // Title and Close Button matching Stitch AI Image 2 Right
+              // Title and Actions Header
               Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const SizedBox(width: 32),
-                  Text(
-                    _isEdit ? 'Chỉnh sửa khoản chi' : 'Quick Log',
-                    style: AppTextStyles.headingMedium(color: AppColors.textPrimary).copyWith(
-                      fontSize: 18,
+                  // Smart scan button
+                  InkWell(
+                    onTap: _openSmartScanner,
+                    borderRadius: BorderRadius.circular(16),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: context.softPrimaryBg,
+                        borderRadius: BorderRadius.circular(16),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.document_scanner_rounded, size: 15, color: context.brandText),
+                          const SizedBox(width: 4),
+                          Text(
+                            'Dán SMS',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.bold,
+                              color: context.brandText,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
+
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      child: Text(
+                        _isEdit ? 'Chỉnh sửa khoản chi' : 'Ghi chi phát sinh',
+                        textAlign: TextAlign.center,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTextStyles.headingMedium(color: context.textPrimary).copyWith(
+                          fontSize: 16,
+                        ),
+                      ),
+                    ),
+                  ),
+
                   InkWell(
                     onTap: () => Navigator.pop(context),
                     borderRadius: BorderRadius.circular(20),
                     child: Container(
                       padding: const EdgeInsets.all(6),
-                      decoration: const BoxDecoration(
-                        color: Color(0xFFF3F4F6),
+                      decoration: BoxDecoration(
+                        color: context.inputBg,
                         shape: BoxShape.circle,
                       ),
-                      child: const Icon(Icons.close_rounded, size: 20, color: AppColors.textSecondary),
+                      child: Icon(Icons.close_rounded, size: 20, color: context.textSecondary),
                     ),
                   ),
                 ],
               ),
 
-              const SizedBox(height: 16),
+              // Contingency buffer badge if available
+              if (buffer > 0) ...[
+                const SizedBox(height: 10),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF0FDF4),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: const Color(0xFFBBF7D0)),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.shield_outlined, size: 14, color: AppColors.primaryDark),
+                      const SizedBox(width: 6),
+                      Text(
+                        'Quỹ dự phòng tháng: ${CurrencyFormatter.formatVND(buffer)}',
+                        style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: AppColors.primaryDark),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+
+              const SizedBox(height: 12),
               Text(
                 'Số tiền phát sinh (đ)',
                 style: AppTextStyles.bodyMedium(color: AppColors.textSecondary).copyWith(
                   fontSize: 13,
                 ),
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: 6),
 
               // Large formatted currency display
               Row(
@@ -187,7 +300,7 @@ class _UnexpectedExpenseSheetState extends ConsumerState<UnexpectedExpenseSheet>
                   ),
                   Text(
                     CurrencyFormatter.formatVND(currentAmount, showSymbol: false),
-                    style: AppTextStyles.currencyBig(color: AppColors.primaryDark).copyWith(
+                    style: AppTextStyles.currencyBig(color: context.brandText).copyWith(
                       fontSize: 34,
                       fontWeight: FontWeight.w800,
                     ),
@@ -195,13 +308,49 @@ class _UnexpectedExpenseSheetState extends ConsumerState<UnexpectedExpenseSheet>
                 ],
               ),
 
-              const SizedBox(height: 16),
+              const SizedBox(height: 14),
+
+              // Category Selector Chips
+              SizedBox(
+                height: 38,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  itemCount: ExpenseCategory.all.length,
+                  separatorBuilder: (_, __) => const SizedBox(width: 8),
+                  itemBuilder: (context, index) {
+                    final cat = ExpenseCategory.all[index];
+                    final isSelected = cat.id == _selectedCategory.id;
+
+                    return ChoiceChip(
+                      selected: isSelected,
+                      onSelected: (_) {
+                        setState(() => _selectedCategory = cat);
+                      },
+                      avatar: Icon(cat.icon, size: 14, color: isSelected ? Colors.white : cat.color),
+                      label: Text(
+                        cat.name,
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+                          color: isSelected ? Colors.white : context.textPrimary,
+                        ),
+                      ),
+                      selectedColor: AppColors.primaryDark,
+                      backgroundColor: context.inputBg,
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                      showCheckmark: false,
+                    );
+                  },
+                ),
+              ),
+
+              const SizedBox(height: 14),
 
               // Text input field: "Lý do phát sinh"
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
                 decoration: BoxDecoration(
-                  color: const Color(0xFFF2F9F5),
+                  color: context.inputBg,
                   borderRadius: BorderRadius.circular(16),
                 ),
                 child: TextField(
@@ -210,16 +359,16 @@ class _UnexpectedExpenseSheetState extends ConsumerState<UnexpectedExpenseSheet>
                     border: InputBorder.none,
                     enabledBorder: InputBorder.none,
                     focusedBorder: InputBorder.none,
-                    hintText: 'e.g., Sửa xe, Cà phê...',
+                    hintText: 'e.g., Sửa xe, Cà phê, Mua siêu thị...',
                     labelText: 'Lý do phát sinh',
                     labelStyle: TextStyle(fontSize: 12, color: AppColors.textSecondary),
                   ),
                 ),
               ),
 
-              const SizedBox(height: 20),
+              const SizedBox(height: 16),
 
-              // Custom Numeric Keypad matching Stitch AI Image 2 Right
+              // Custom Numeric Keypad
               GridView.count(
                 shrinkWrap: true,
                 physics: const NeverScrollableScrollPhysics(),
@@ -231,18 +380,18 @@ class _UnexpectedExpenseSheetState extends ConsumerState<UnexpectedExpenseSheet>
                   '1', '2', '3',
                   '4', '5', '6',
                   '7', '8', '9',
-                  '.', '0', 'back',
+                  '000', '0', 'back',
                 ].map((key) {
                   if (key == 'back') {
                     return _buildKeypadButton(
-                      child: const Icon(Icons.backspace_outlined, size: 20, color: AppColors.textPrimary),
+                      child: Icon(Icons.backspace_outlined, size: 20, color: context.textPrimary),
                       onTap: () => _onKeyPress('back'),
                     );
                   }
                   return _buildKeypadButton(
                     child: Text(
                       key,
-                      style: AppTextStyles.headingSmall(color: AppColors.textPrimary).copyWith(
+                      style: AppTextStyles.headingSmall(color: context.textPrimary).copyWith(
                         fontSize: 20,
                         fontWeight: FontWeight.bold,
                       ),
@@ -252,41 +401,51 @@ class _UnexpectedExpenseSheetState extends ConsumerState<UnexpectedExpenseSheet>
                 }).toList(),
               ),
 
-              const SizedBox(height: 20),
+              const SizedBox(height: 16),
 
-              // Submit Button: ✓ Save Expense matching Stitch AI
+              // Submit Button
               ElevatedButton(
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppColors.primaryDark,
-                  minimumSize: const Size(double.infinity, 54),
+                  minimumSize: const Size(double.infinity, 52),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(16),
                   ),
                 ),
-                onPressed: _submit,
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    const Icon(Icons.check_circle_rounded, size: 20, color: Colors.white),
-                    const SizedBox(width: 8),
-                    Text(
-                      _isEdit ? 'Cập nhật khoản chi' : 'Save Expense',
-                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-                    ),
-                  ],
-                ),
+                onPressed: _isSubmitting ? null : _submit,
+                child: _isSubmitting
+                    ? const SizedBox(
+                        width: 22,
+                        height: 22,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2.5,
+                          color: Colors.white,
+                        ),
+                      )
+                    : Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          const Icon(Icons.check_circle_rounded, size: 20, color: Colors.white),
+                          const SizedBox(width: 8),
+                          Text(
+                            _isEdit ? 'Cập nhật khoản chi' : 'Lưu khoản chi',
+                            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.white),
+                          ),
+                        ],
+                      ),
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 6),
             ],
           ),
         ),
       ),
+    ),
     );
   }
 
   Widget _buildKeypadButton({required Widget child, required VoidCallback onTap}) {
     return Material(
-      color: const Color(0xFFEFF4F1),
+      color: context.inputBg,
       borderRadius: BorderRadius.circular(14),
       child: InkWell(
         borderRadius: BorderRadius.circular(14),

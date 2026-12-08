@@ -1,10 +1,12 @@
 class ApiEndpoints {
-  // Base URL can be changed for emulator (10.0.2.2) or real device/localhost
-  static String baseUrl = 'http://10.0.2.2:5001/api';
+  // Base URL can be overridden via --dart-define=API_BASE_URL=https://...
+  static String baseUrl = const String.fromEnvironment(
+    'API_BASE_URL',
+    defaultValue: 'http://10.0.2.2:5001/api',
+  );
 
   // Auth
   static const String syncUser = '/users/sync';
-  static const String userProfile = '/users/profile';
 
   // Master Budget Plan
   static const String createPlan = '/plans';
@@ -18,4 +20,7 @@ class ApiEndpoints {
   // Reports & History
   static const String monthlyReport = '/reports/monthly';
   static const String historyReport = '/reports/history';
+
+  // Savings Goals
+  static const String goals = '/goals';
 }

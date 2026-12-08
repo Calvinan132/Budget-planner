@@ -1,14 +1,49 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_text_styles.dart';
 import '../../../core/services/notification_service.dart';
+import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/theme_provider.dart';
 import '../../../core/widgets/app_drawer.dart';
+import '../../../core/widgets/user_avatar.dart';
 import '../../auth/controllers/auth_controller.dart';
+import '../../budget_setup/controllers/budget_plan_controller.dart';
+import '../../daily_checkin/controllers/daily_checkin_controller.dart';
+import '../../daily_checkin/controllers/savings_goals_controller.dart';
+import '../../reports/controllers/report_controller.dart';
 
-final fcmReminderEnabledProvider = StateProvider<bool>((ref) => true);
+class FcmReminderNotifier extends StateNotifier<bool> {
+  static const _prefKey = 'fcm_reminder_enabled';
+
+  FcmReminderNotifier() : super(true) {
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getBool(_prefKey);
+      if (saved != null && mounted) {
+        state = saved;
+      }
+    } catch (_) {}
+  }
+
+  Future<void> setEnabled(bool value) async {
+    state = value;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_prefKey, value);
+    } catch (_) {}
+  }
+}
+
+final fcmReminderEnabledProvider = StateNotifierProvider<FcmReminderNotifier, bool>(
+  (ref) => FcmReminderNotifier(),
+);
 
 class ProfileScreen extends ConsumerWidget {
   const ProfileScreen({super.key});
@@ -56,6 +91,11 @@ class ProfileScreen extends ConsumerWidget {
       );
 
       await ref.read(authControllerProvider.notifier).signOut();
+      ref.invalidate(budgetPlanControllerProvider);
+      ref.invalidate(dailyCheckInControllerProvider);
+      ref.invalidate(monthlyReportControllerProvider);
+      ref.invalidate(savingsGoalsControllerProvider);
+      ref.read(mainNavIndexProvider.notifier).state = 0;
       
       // Close loading dialog
       if (context.mounted) Navigator.of(context).pop();
@@ -79,26 +119,26 @@ class ProfileScreen extends ConsumerWidget {
             : 'Hệ thống';
 
     return Scaffold(
-      backgroundColor: AppColors.scaffoldBackground,
+      backgroundColor: context.scaffoldBg,
       drawer: const AppDrawer(),
       appBar: AppBar(
         leading: Builder(
           builder: (context) {
             if (Navigator.canPop(context)) {
               return IconButton(
-                icon: const Icon(Icons.arrow_back_rounded, color: AppColors.primaryDark),
+                icon: Icon(Icons.arrow_back_rounded, color: context.brandText),
                 onPressed: () => Navigator.pop(context),
               );
             }
             return IconButton(
-              icon: const Icon(Icons.menu_rounded, color: AppColors.primaryDark),
+              icon: Icon(Icons.menu_rounded, color: context.brandText),
               onPressed: () => Scaffold.of(context).openDrawer(),
             );
           },
         ),
         title: Text(
           'Tài khoản',
-          style: AppTextStyles.headingMedium(color: AppColors.primaryDark)
+          style: AppTextStyles.headingMedium(color: context.brandText)
               .copyWith(fontSize: 20),
         ),
         backgroundColor: Colors.transparent,
@@ -113,11 +153,12 @@ class ProfileScreen extends ConsumerWidget {
             Container(
               padding: const EdgeInsets.all(24),
               decoration: BoxDecoration(
-                color: Colors.white,
+                color: context.cardBg,
                 borderRadius: BorderRadius.circular(24),
+                border: context.isDark ? Border.all(color: context.borderCol) : null,
                 boxShadow: [
                   BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.04),
+                    color: Colors.black.withValues(alpha: context.isDark ? 0.2 : 0.04),
                     blurRadius: 10,
                     offset: const Offset(0, 4),
                   ),
@@ -125,31 +166,20 @@ class ProfileScreen extends ConsumerWidget {
               ),
               child: Column(
                 children: [
-                  CircleAvatar(
+                  UserAvatar(
+                    photoUrl: user?.photoUrl,
+                    displayName: user?.displayName,
                     radius: 40,
-                    backgroundColor: AppColors.primaryLight,
-                    backgroundImage: user?.photoUrl != null
-                        ? NetworkImage(user!.photoUrl!)
-                        : null,
-                    child: user?.photoUrl == null
-                        ? Text(
-                            user?.displayName.isNotEmpty == true
-                                ? user!.displayName[0].toUpperCase()
-                                : 'U',
-                            style: AppTextStyles.headingLarge(
-                                color: AppColors.primaryDark),
-                          )
-                        : null,
                   ),
                   const SizedBox(height: 16),
                   Text(
                     user?.displayName ?? 'Người dùng',
-                    style: AppTextStyles.headingSmall(),
+                    style: AppTextStyles.headingSmall(color: context.textPrimary),
                   ),
                   const SizedBox(height: 4),
                   Text(
                     user?.email ?? 'Chưa cập nhật email',
-                    style: AppTextStyles.bodyMedium(),
+                    style: AppTextStyles.bodyMedium(color: context.textSecondary),
                   ),
                 ],
               ),
@@ -158,16 +188,19 @@ class ProfileScreen extends ConsumerWidget {
 
             // Settings & Preferences
             _buildSection(
+              context,
               title: 'Tùy chỉnh',
               children: [
                 _buildListTile(
+                  context,
                   icon: Icons.notifications_outlined,
                   title: 'Thông báo FCM',
                   subtitle: 'Nhắc nhở điểm danh hàng ngày',
                   onTap: () => _showFcmDialog(context, ref),
                 ),
-                _buildDivider(),
+                _buildDivider(context),
                 _buildListTile(
+                  context,
                   icon: Icons.palette_outlined,
                   title: 'Giao diện',
                   subtitle: themeLabel,
@@ -179,16 +212,19 @@ class ProfileScreen extends ConsumerWidget {
 
             // Support & About
             _buildSection(
+              context,
               title: 'Hỗ trợ & Thông tin',
               children: [
                 _buildListTile(
+                  context,
                   icon: Icons.help_outline_rounded,
                   title: 'Trung tâm trợ giúp',
                   subtitle: 'Hướng dẫn sử dụng & câu hỏi thường gặp',
                   onTap: () => _showHelpCenter(context),
                 ),
-                _buildDivider(),
+                _buildDivider(context),
                 _buildListTile(
+                  context,
                   icon: Icons.info_outline_rounded,
                   title: 'Về ứng dụng',
                   subtitle: 'Phiên bản 1.0.0 • Financial Serenity',
@@ -224,7 +260,7 @@ class ProfileScreen extends ConsumerWidget {
     );
   }
 
-  Widget _buildSection({required String title, required List<Widget> children}) {
+  Widget _buildSection(BuildContext context, {required String title, required List<Widget> children}) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -232,15 +268,15 @@ class ProfileScreen extends ConsumerWidget {
           padding: const EdgeInsets.only(left: 8, bottom: 12),
           child: Text(
             title,
-            style: AppTextStyles.headingSmall(color: AppColors.textPrimary)
+            style: AppTextStyles.headingSmall(color: context.textPrimary)
                 .copyWith(fontSize: 15),
           ),
         ),
         Container(
           decoration: BoxDecoration(
-            color: Colors.white,
+            color: context.cardBg,
             borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: AppColors.borderLight),
+            border: Border.all(color: context.borderCol),
           ),
           child: Column(
             children: children,
@@ -250,7 +286,8 @@ class ProfileScreen extends ConsumerWidget {
     );
   }
 
-  Widget _buildListTile({
+  Widget _buildListTile(
+    BuildContext context, {
     required IconData icon,
     required String title,
     String? subtitle,
@@ -261,34 +298,34 @@ class ProfileScreen extends ConsumerWidget {
       leading: Container(
         padding: const EdgeInsets.all(8),
         decoration: BoxDecoration(
-          color: AppColors.primaryContainer,
+          color: context.softPrimaryBg,
           borderRadius: BorderRadius.circular(10),
         ),
-        child: Icon(icon, color: AppColors.primaryDark, size: 22),
+        child: Icon(icon, color: context.brandText, size: 22),
       ),
       title: Text(
         title,
-        style: AppTextStyles.bodyLarge(color: AppColors.textPrimary)
+        style: AppTextStyles.bodyLarge(color: context.textPrimary)
             .copyWith(fontWeight: FontWeight.w500),
       ),
       subtitle: subtitle != null
           ? Text(
               subtitle,
-              style: AppTextStyles.bodyMedium(color: AppColors.textSecondary)
+              style: AppTextStyles.bodyMedium(color: context.textSecondary)
                   .copyWith(fontSize: 12),
             )
           : null,
-      trailing: const Icon(Icons.chevron_right_rounded,
-          color: AppColors.textSecondary),
+      trailing: Icon(Icons.chevron_right_rounded,
+          color: context.textSecondary),
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
     );
   }
 
-  Widget _buildDivider() {
-    return const Divider(
+  Widget _buildDivider(BuildContext context) {
+    return Divider(
       height: 1,
       thickness: 1,
-      color: AppColors.borderLight,
+      color: context.borderCol,
       indent: 60,
       endIndent: 16,
     );
@@ -305,7 +342,7 @@ class ProfileScreen extends ConsumerWidget {
           groupValue: currentTheme,
           onChanged: (val) {
             if (val != null) {
-              ref.read(themeModeProvider.notifier).state = val;
+              ref.read(themeModeProvider.notifier).setThemeMode(val);
               Navigator.pop(ctx);
             }
           },
@@ -367,33 +404,49 @@ class ProfileScreen extends ConsumerWidget {
                   const SizedBox(height: 16),
                   SwitchListTile(
                     title: const Text('Nhắc nhở chi tiêu hàng ngày'),
-                    subtitle: const Text('Nhận thông báo nhắc nhở vào 20:00 mỗi tối'),
+                    subtitle: const Text('Nhận thông báo nhắc nhở vào 21:00 mỗi tối'),
                     value: isEnabled,
                     activeThumbColor: AppColors.primary,
                     contentPadding: EdgeInsets.zero,
                     onChanged: (val) {
-                      ref.read(fcmReminderEnabledProvider.notifier).state = val;
+                      ref.read(fcmReminderEnabledProvider.notifier).setEnabled(val);
                     },
                   ),
                   const SizedBox(height: 12),
-                  Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: AppColors.primaryLight.withValues(alpha: 0.3),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: const Row(
-                      children: [
-                        Icon(Icons.check_circle_rounded, color: AppColors.primary, size: 20),
-                        SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            'Firebase Cloud Messaging đã được kết nối.',
-                            style: TextStyle(fontSize: 12, color: AppColors.primaryDark),
-                          ),
+                  Builder(
+                    builder: (_) {
+                      final fcmReady = NotificationService().isInitialized;
+                      return Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: fcmReady
+                              ? AppColors.primaryLight.withValues(alpha: 0.3)
+                              : const Color(0xFFFEF3C7),
+                          borderRadius: BorderRadius.circular(12),
                         ),
-                      ],
-                    ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              fcmReady ? Icons.check_circle_rounded : Icons.info_outline_rounded,
+                              color: fcmReady ? AppColors.primary : const Color(0xFFB45309),
+                              size: 20,
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                fcmReady
+                                    ? 'Firebase Cloud Messaging đã sẵn sàng.'
+                                    : 'Firebase Cloud Messaging chưa được kích hoạt trên thiết bị này.',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: fcmReady ? AppColors.primaryDark : const Color(0xFF92400E),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    },
                   ),
                   const SizedBox(height: 20),
                   SizedBox(

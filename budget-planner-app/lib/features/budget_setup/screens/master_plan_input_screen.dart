@@ -2,10 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_text_styles.dart';
+import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/currency_formatter.dart';
 import '../../../models/budget_plan_model.dart';
 import '../../auth/controllers/auth_controller.dart';
-import '../../../core/utils/date_helper.dart';
+import '../../../core/services/app_time_service.dart';
 import '../../../core/widgets/user_avatar.dart';
 import '../../../core/widgets/app_drawer.dart';
 import '../controllers/budget_plan_controller.dart';
@@ -41,22 +42,14 @@ class _MasterPlanInputScreenState extends ConsumerState<MasterPlanInputScreen> {
   final TextEditingController _initialBudgetController = TextEditingController();
   double _initialBudget = 0;
 
-  // Luôn tính theo số ngày còn lại trong tháng
-  int get _activeDays => DateHelper.getRemainingDaysInMonth(DateTime.now());
+  int _getActiveDays() => ref.read(appTimeProvider).remainingDays;
 
-  double get _calculatedTotal {
-    final days = _activeDays;
-    double daily = _dailyRoutines.fold(0, (sum, item) => sum + (item.amount * days));
-    double weeks = days / 7.0;
-    double weekly = _weeklyRoutines.fold(
-        0, (sum, item) => sum + (item.amount * item.frequencyPerWeek * weeks));
-    double fixed = _monthlyFixed.fold(0, (sum, item) => sum + item.amount);
-    return daily + weekly + fixed;
-  }
-
-  double get _budgetPerDay {
-    if (_initialBudget <= 0 || _activeDays <= 0) return 0;
-    return _initialBudget / _activeDays;
+  double _getCalculatedTotal() {
+    return ref.read(appTimeProvider).calculatePlannedBudget(
+      dailyRoutines: _dailyRoutines,
+      weeklyRoutines: _weeklyRoutines,
+      monthlyFixed: _monthlyFixed,
+    );
   }
 
   void _populateFromPlan(BudgetPlanModel targetPlan) {
@@ -143,18 +136,20 @@ class _MasterPlanInputScreenState extends ConsumerState<MasterPlanInputScreen> {
   }
 
   void _submitPlan() async {
-    // Validate: nguoi dung phai nhap so tien ngan sach
+    // Validate: người dùng phải nhập số tiền ngân sách
     if (_initialBudget <= 0) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Ban can nhap so tien co the su dung trong thang nay!'),
+          content: Text('Bạn cần nhập số tiền có thể sử dụng trong tháng này!'),
           backgroundColor: Colors.redAccent,
         ),
       );
       return;
     }
 
-    final calculated = _calculatedTotal;
+    final appTime = ref.read(appTimeProvider);
+    final calculated = _getCalculatedTotal();
+    final activeDays = _getActiveDays();
     final isEditing = _editingPlan != null;
 
     final plan = BudgetPlanModel(
@@ -162,12 +157,13 @@ class _MasterPlanInputScreenState extends ConsumerState<MasterPlanInputScreen> {
       dailyRoutines: _dailyRoutines,
       weeklyRoutines: _weeklyRoutines,
       monthlyFixed: _monthlyFixed,
+      startDay: isEditing ? _editingPlan!.startDay : appTime.day,
+      activeDays: activeDays,
       initialBudget: _initialBudget,
+      contingencyBuffer: isEditing ? _editingPlan!.contingencyBuffer : 0.0,
       totalPlanned: calculated,
-      actualSpent: isEditing ? _editingPlan!.actualSpent : calculated,
-      savedAmount: isEditing
-          ? _editingPlan!.savedAmount
-          : (_initialBudget - calculated).clamp(0, double.infinity),
+      actualSpent: isEditing ? _editingPlan!.actualSpent : 0.0,
+      savedAmount: isEditing ? _editingPlan!.savedAmount : 0.0,
       isLocked: isEditing ? _editingPlan!.isLocked : true,
     );
 
@@ -180,8 +176,8 @@ class _MasterPlanInputScreenState extends ConsumerState<MasterPlanInputScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(isEditing
-              ? 'Ke hoach da duoc cap nhat!'
-              : 'Kich ban ngan sach da duoc kich hoat thanh cong!'),
+              ? 'Kế hoạch đã được cập nhật!'
+              : 'Kịch bản ngân sách đã được kích hoạt thành công!'),
         ),
       );
       if (isEditing) {
@@ -189,6 +185,13 @@ class _MasterPlanInputScreenState extends ConsumerState<MasterPlanInputScreen> {
       } else {
         Navigator.pushReplacementNamed(context, '/home');
       }
+    } else if (!success && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Không thể lưu kế hoạch lên máy chủ. Vui lòng kiểm tra kết nối và thử lại.'),
+          backgroundColor: AppColors.warningRed,
+        ),
+      );
     }
   }
 
@@ -196,6 +199,14 @@ class _MasterPlanInputScreenState extends ConsumerState<MasterPlanInputScreen> {
   Widget build(BuildContext context) {
     final user = ref.watch(authControllerProvider).user;
     final planState = ref.watch(budgetPlanControllerProvider);
+    final appTime = ref.watch(appTimeProvider);
+    final activeDays = appTime.remainingDays;
+    final calculatedTotal = appTime.calculatePlannedBudget(
+      dailyRoutines: _dailyRoutines,
+      weeklyRoutines: _weeklyRoutines,
+      monthlyFixed: _monthlyFixed,
+    );
+    final budgetPerDay = appTime.calculateDailyBudget(_initialBudget);
 
     if (!_hasPopulatedFromPlan && !_userHasModified) {
       final currentPlan = planState.plan;
@@ -212,26 +223,26 @@ class _MasterPlanInputScreenState extends ConsumerState<MasterPlanInputScreen> {
     }
 
     return Scaffold(
-      backgroundColor: AppColors.scaffoldBackground,
+      backgroundColor: context.scaffoldBg,
       drawer: const AppDrawer(),
       appBar: AppBar(
         leading: Builder(
           builder: (context) {
             if (Navigator.canPop(context)) {
               return IconButton(
-                icon: const Icon(Icons.arrow_back_rounded, color: AppColors.primaryDark),
+                icon: Icon(Icons.arrow_back_rounded, color: context.brandText),
                 onPressed: () => Navigator.pop(context),
               );
             }
             return IconButton(
-              icon: const Icon(Icons.menu_rounded, color: AppColors.primaryDark),
+              icon: Icon(Icons.menu_rounded, color: context.brandText),
               onPressed: () => Scaffold.of(context).openDrawer(),
             );
           },
         ),
         title: Text(
           'Financial Serenity',
-          style: AppTextStyles.headingMedium(color: AppColors.primaryDark).copyWith(
+          style: AppTextStyles.headingMedium(color: context.brandText).copyWith(
             fontSize: 18,
           ),
         ),
@@ -258,14 +269,14 @@ class _MasterPlanInputScreenState extends ConsumerState<MasterPlanInputScreen> {
                 children: [
                   Text(
                     'Lên kế hoạch tháng mới',
-                    style: AppTextStyles.headingLarge(color: AppColors.textPrimary).copyWith(
+                    style: AppTextStyles.headingLarge(color: context.textPrimary).copyWith(
                       fontSize: 22,
                     ),
                   ),
                   const SizedBox(height: 4),
                   Text(
                     'Thiết lập ngân sách theo từng chu kỳ để dễ dàng quản lý.',
-                    style: AppTextStyles.bodyMedium(color: AppColors.textSecondary).copyWith(
+                    style: AppTextStyles.bodyMedium(color: context.textSecondary).copyWith(
                       fontSize: 13,
                     ),
                   ),
@@ -275,34 +286,42 @@ class _MasterPlanInputScreenState extends ConsumerState<MasterPlanInputScreen> {
                   Container(
                     padding: const EdgeInsets.all(18),
                     decoration: BoxDecoration(
-                      gradient: const LinearGradient(
-                        colors: [Color(0xFFE8F8F0), Color(0xFFD1FAE5)],
+                      gradient: LinearGradient(
+                        colors: context.isDark
+                            ? const [Color(0xFF1A2E25), Color(0xFF143528)]
+                            : const [Color(0xFFE8F8F0), Color(0xFFD1FAE5)],
                         begin: Alignment.topLeft,
                         end: Alignment.bottomRight,
                       ),
                       borderRadius: BorderRadius.circular(20),
-                      border: Border.all(color: const Color(0xFF86EFAC), width: 1),
+                      border: Border.all(
+                        color: context.isDark ? context.borderCol : const Color(0xFF86EFAC),
+                        width: 1,
+                      ),
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Row(
                           children: [
-                            const Icon(Icons.savings_rounded, size: 22, color: AppColors.primaryDark),
+                            Icon(Icons.savings_rounded, size: 22, color: context.brandText),
                             const SizedBox(width: 8),
-                            Text(
-                              'So tien co the tieu thang nay',
-                              style: AppTextStyles.headingSmall(color: AppColors.primaryDark).copyWith(
-                                fontSize: 15,
-                                fontWeight: FontWeight.bold,
+                            Expanded(
+                              child: Text(
+                                'Số tiền có thể tiêu tháng này',
+                                overflow: TextOverflow.ellipsis,
+                                style: AppTextStyles.headingSmall(color: context.brandText).copyWith(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.bold,
+                                ),
                               ),
                             ),
                           ],
                         ),
                         const SizedBox(height: 6),
                         Text(
-                          'Nhap tong so tien ban co the su dung trong thang nay. Phan con lai sau chi tieu ke hoach se vao Quy heo dat.',
-                          style: AppTextStyles.bodyMedium(color: AppColors.textSecondary).copyWith(fontSize: 12),
+                          'Nhập tổng số tiền bạn có thể sử dụng trong tháng này. Phần còn lại sau chi tiêu kế hoạch sẽ vào Quỹ heo đất.',
+                          style: AppTextStyles.bodyMedium(color: context.textSecondary).copyWith(fontSize: 12),
                         ),
                         const SizedBox(height: 14),
                         TextFormField(
@@ -340,7 +359,7 @@ class _MasterPlanInputScreenState extends ConsumerState<MasterPlanInputScreen> {
                           },
                         ),
                         // Show estimated piggy bank if budget entered
-                        if (_initialBudget > 0 && _calculatedTotal > 0) ...[
+                        if (_initialBudget > 0 && calculatedTotal > 0) ...[
                           const SizedBox(height: 10),
                           Container(
                             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
@@ -357,7 +376,7 @@ class _MasterPlanInputScreenState extends ConsumerState<MasterPlanInputScreen> {
                                 ),
                                 Text(
                                   CurrencyFormatter.formatVND(
-                                    (_initialBudget - _calculatedTotal).clamp(0, double.infinity),
+                                    (_initialBudget - calculatedTotal).clamp(0, double.infinity),
                                   ),
                                   style: AppTextStyles.bodyLarge(color: AppColors.primaryDark).copyWith(
                                     fontWeight: FontWeight.bold,
@@ -388,7 +407,7 @@ class _MasterPlanInputScreenState extends ConsumerState<MasterPlanInputScreen> {
                         const SizedBox(width: 8),
                         Expanded(
                           child: Text(
-                            'Tính theo $_activeDays ngày còn lại trong tháng (từ hôm nay ${DateTime.now().day}/${DateTime.now().month})',
+                            'Tính theo $activeDays ngày còn lại trong tháng (từ hôm nay ${appTime.day}/${appTime.month})',
                             style: const TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w600,
@@ -396,10 +415,10 @@ class _MasterPlanInputScreenState extends ConsumerState<MasterPlanInputScreen> {
                             ),
                           ),
                         ),
-                        if (_budgetPerDay > 0) ...[
+                        if (budgetPerDay > 0) ...[
                           const SizedBox(width: 8),
                           Text(
-                            '${CurrencyFormatter.formatShort(_budgetPerDay)}/ngày',
+                            '${CurrencyFormatter.formatShort(budgetPerDay)}/ngày',
                             style: const TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.bold,
@@ -457,10 +476,13 @@ class _MasterPlanInputScreenState extends ConsumerState<MasterPlanInputScreen> {
           Container(
             padding: const EdgeInsets.all(20),
             decoration: BoxDecoration(
-              color: Colors.white,
+              color: context.cardBg,
+              border: context.isDark
+                  ? Border(top: BorderSide(color: context.borderCol, width: 0.8))
+                  : null,
               boxShadow: [
                 BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.06),
+                  color: Colors.black.withValues(alpha: context.isDark ? 0.25 : 0.06),
                   blurRadius: 16,
                   offset: const Offset(0, -4),
                 ),
@@ -475,24 +497,33 @@ class _MasterPlanInputScreenState extends ConsumerState<MasterPlanInputScreen> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Dự kiến chi ($_activeDays ngày còn lại):',
-                            style: AppTextStyles.bodyMedium(color: AppColors.textSecondary),
-                          ),
-                          Text(
-                            'Tính từ hôm nay đến cuối tháng',
-                            style: AppTextStyles.bodyMedium(color: AppColors.textSecondary).copyWith(fontSize: 11),
-                          ),
-                        ],
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Dự kiến chi ($activeDays ngày còn lại):',
+                              overflow: TextOverflow.ellipsis,
+                              style: AppTextStyles.bodyMedium(color: context.textSecondary),
+                            ),
+                            Text(
+                              'Tính từ hôm nay đến cuối tháng',
+                              overflow: TextOverflow.ellipsis,
+                              style: AppTextStyles.bodyMedium(color: context.textSecondary).copyWith(fontSize: 11),
+                            ),
+                          ],
+                        ),
                       ),
-                      Text(
-                        '${CurrencyFormatter.formatVND(_calculatedTotal, showSymbol: true)} ($_activeDays ngày)',
-                        style: AppTextStyles.headingMedium(color: AppColors.primaryDark).copyWith(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w800,
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: Text(
+                          '${CurrencyFormatter.formatVND(calculatedTotal, showSymbol: true)} ($activeDays ngày)',
+                          textAlign: TextAlign.end,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTextStyles.headingMedium(color: context.brandText).copyWith(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w800,
+                          ),
                         ),
                       ),
                     ],
@@ -535,22 +566,25 @@ class _MasterPlanInputScreenState extends ConsumerState<MasterPlanInputScreen> {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: context.cardBg,
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: AppColors.borderLight, width: 0.8),
+        border: Border.all(color: context.borderCol, width: 0.8),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              Icon(icon, size: 20, color: AppColors.primaryDark),
+              Icon(icon, size: 20, color: context.brandText),
               const SizedBox(width: 8),
-              Text(
-                title,
-                style: AppTextStyles.headingSmall(color: AppColors.textPrimary).copyWith(
-                  fontSize: 16,
-                  fontWeight: FontWeight.bold,
+              Expanded(
+                child: Text(
+                  title,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTextStyles.headingSmall(color: context.textPrimary).copyWith(
+                    fontSize: 16,
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
               ),
             ],
@@ -562,6 +596,7 @@ class _MasterPlanInputScreenState extends ConsumerState<MasterPlanInputScreen> {
             final item = entry.value;
 
             return Padding(
+              key: ValueKey(item.id),
               padding: const EdgeInsets.only(bottom: 12.0),
               child: Column(
                 children: [
@@ -574,14 +609,17 @@ class _MasterPlanInputScreenState extends ConsumerState<MasterPlanInputScreen> {
                           initialValue: item.name,
                           style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
                           decoration: InputDecoration(
-                            fillColor: const Color(0xFFF3F4F6),
+                            fillColor: context.inputBg,
                             contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                             border: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(12),
                               borderSide: BorderSide.none,
                             ),
                           ),
-                          onChanged: (val) => item.name = val,
+                          onChanged: (val) {
+                            _userHasModified = true;
+                            item.name = val;
+                          },
                         ),
                       ),
                       const SizedBox(width: 8),
@@ -594,7 +632,7 @@ class _MasterPlanInputScreenState extends ConsumerState<MasterPlanInputScreen> {
                           keyboardType: TextInputType.number,
                           style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
                           decoration: InputDecoration(
-                            fillColor: const Color(0xFFF3F4F6),
+                            fillColor: context.inputBg,
                             contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                             border: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(12),
@@ -603,6 +641,7 @@ class _MasterPlanInputScreenState extends ConsumerState<MasterPlanInputScreen> {
                           ),
                           onChanged: (val) {
                             setState(() {
+                              _userHasModified = true;
                               item.amount = CurrencyFormatter.parseAmount(val);
                             });
                           },
@@ -615,6 +654,7 @@ class _MasterPlanInputScreenState extends ConsumerState<MasterPlanInputScreen> {
                         icon: const Icon(Icons.close_rounded, color: AppColors.textMuted, size: 20),
                         onPressed: () {
                           setState(() {
+                            _userHasModified = true;
                             items.removeAt(idx);
                           });
                         },
@@ -634,9 +674,12 @@ class _MasterPlanInputScreenState extends ConsumerState<MasterPlanInputScreen> {
                       child: Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Text(
-                            'Tần suất:',
-                            style: AppTextStyles.bodyMedium(color: AppColors.textSecondary).copyWith(fontSize: 13),
+                          Flexible(
+                            child: Text(
+                              'Tần suất:',
+                              overflow: TextOverflow.ellipsis,
+                              style: AppTextStyles.bodyMedium(color: AppColors.textSecondary).copyWith(fontSize: 13),
+                            ),
                           ),
                           Row(
                             children: [

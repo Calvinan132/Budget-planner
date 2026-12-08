@@ -16,14 +16,16 @@ class CurrencyFormatter {
   }
 
   static String formatShort(num amount) {
-    if (amount >= 1000000) {
-      final val = amount / 1000000;
-      return val % 1 == 0 ? '${val.toInt()}M' : '${val.toStringAsFixed(1)}M';
-    } else if (amount >= 1000) {
-      final val = amount / 1000;
-      return val % 1 == 0 ? '${val.toInt()}k' : '${val.toStringAsFixed(0)}k';
+    final prefix = amount < 0 ? '-' : '';
+    final abs = amount.abs();
+    if (abs >= 1000000) {
+      final val = abs / 1000000;
+      return '$prefix${val % 1 == 0 ? '${val.toInt()}M' : '${val.toStringAsFixed(1)}M'}';
+    } else if (abs >= 1000) {
+      final val = abs / 1000;
+      return '$prefix${val % 1 == 0 ? '${val.toInt()}k' : '${val.toStringAsFixed(0)}k'}';
     }
-    return amount.toString();
+    return '$prefix${abs == abs.truncate() ? abs.toInt() : abs}';
   }
 
   static double parseAmount(String text) {

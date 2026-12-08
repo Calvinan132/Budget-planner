@@ -1,8 +1,8 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart' show DateTimeRange;
 import '../../../core/constants/api_endpoints.dart';
 import '../../../core/network/dio_client.dart';
+import '../../../core/services/app_time_service.dart';
 import '../../../core/services/offline_cache_service.dart';
 import '../../../models/budget_plan_model.dart';
 
@@ -17,32 +17,27 @@ class BudgetPlanService {
       // Backend yêu cầu month + year để tạo doc {uid}_{year}_{month} trong monthly_plans.
       // Gửi kèm tháng/năm hiện tại (giờ Việt Nam) để plan được lưu lên Firestore
       // thay vì bị từ chối validation và chỉ lưu cache cục bộ.
-      final now = DateTime.now();
-      final startDay = now.day;
-      final daysInMonth = DateTimeRange(
-        start: DateTime(now.year, now.month, 1),
-        end: DateTime(now.year, now.month + 1, 1),
-      ).duration.inDays;
-      final activeDays = daysInMonth - startDay + 1;
+      final appTime = AppTimeService.current;
+      final startDay = appTime.day;
+      final activeDays = appTime.remainingDays;
 
       final response = await _dioClient.dio.post(
         ApiEndpoints.createPlan,
         data: {
-          'month': now.month,
-          'year': now.year,
+          ...plan.toJson(),
+          'month': appTime.month,
+          'year': appTime.year,
           'startDay': startDay,
           'activeDays': activeDays,
           'totalPlanned': plan.totalPlanned, // Gửi lên totalPlanned đã tính đúng theo ngày còn lại
-          ...plan.toJson(),
         },
       );
       final saved = BudgetPlanModel.fromJson(response.data['data']);
       await _cacheService.cacheCurrentPlan(saved);
       return saved;
     } catch (e) {
-      debugPrint('[BudgetPlanService] Network create plan failed, saving to local cache: $e');
-      await _cacheService.cacheCurrentPlan(plan);
-      return plan;
+      debugPrint('[BudgetPlanService] Network create plan failed: $e');
+      rethrow;
     }
   }
 
@@ -72,29 +67,25 @@ class BudgetPlanService {
 
   Future<BudgetPlanModel> updateCurrentPlan(BudgetPlanModel plan) async {
     try {
-      final now = DateTime.now();
-      final startDay = now.day;
-      final daysInMonth = DateTimeRange(
-        start: DateTime(now.year, now.month, 1),
-        end: DateTime(now.year, now.month + 1, 1),
-      ).duration.inDays;
-      final activeDays = daysInMonth - startDay + 1;
+      final appTime = AppTimeService.current;
+      final startDay = appTime.day;
+      final activeDays = appTime.remainingDays;
 
       final response = await _dioClient.dio.put(
         ApiEndpoints.currentPlan,
         data: {
-          'startDay': startDay,
-          'activeDays': activeDays,
-          'totalPlanned': plan.totalPlanned,
           ...plan.toJson(),
+          'startDay': plan.startDay > 1 ? plan.startDay : startDay,
+          'activeDays': plan.activeDays > 0 ? plan.activeDays : activeDays,
+          'totalPlanned': plan.totalPlanned,
         },
       );
       final updated = BudgetPlanModel.fromJson(response.data['data']);
       await _cacheService.cacheCurrentPlan(updated);
       return updated;
     } catch (e) {
-      await _cacheService.cacheCurrentPlan(plan);
-      return plan;
+      debugPrint('[BudgetPlanService] Network update plan failed: $e');
+      rethrow;
     }
   }
 }

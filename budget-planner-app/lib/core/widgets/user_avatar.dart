@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
-import '../../../core/constants/app_colors.dart';
-import '../../../core/constants/app_text_styles.dart';
+import '../constants/app_colors.dart';
+import '../constants/app_text_styles.dart';
 
 /// Avatar người dùng dùng đồng bộ trên mọi màn hình.
 /// Hiển thị ảnh Google/Facebook nếu có, ngược lại hiện chữ abbreviated của tên.
@@ -17,8 +17,10 @@ class UserAvatar extends StatelessWidget {
   });
 
   String _initials(String? name) {
-    if (name == null || name.isEmpty) return 'U';
-    final parts = name.trim().split(RegExp(r'\s+'));
+    final trimmed = name?.trim() ?? '';
+    if (trimmed.isEmpty) return 'U';
+    final parts = trimmed.split(RegExp(r'\s+')).where((p) => p.isNotEmpty).toList();
+    if (parts.isEmpty) return 'U';
     if (parts.length >= 2) {
       return '${parts[0][0]}${parts[1][0]}'.toUpperCase();
     }
@@ -27,11 +29,12 @@ class UserAvatar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final hasImage = photoUrl != null && photoUrl!.isNotEmpty;
+    final hasImage = photoUrl != null && photoUrl!.trim().isNotEmpty;
     return CircleAvatar(
       radius: radius,
       backgroundColor: AppColors.primaryLight,
-      backgroundImage: hasImage ? NetworkImage(photoUrl!) : null,
+      backgroundImage: hasImage ? NetworkImage(photoUrl!.trim()) : null,
+      onBackgroundImageError: hasImage ? (_, __) {} : null,
       child: hasImage
           ? null
           : Text(

@@ -88,6 +88,7 @@ class BudgetPlanController extends StateNotifier<BudgetPlanState> {
       activeDays: currentPlan.activeDays,
       totalPlanned: currentPlan.totalPlanned,
       initialBudget: currentPlan.initialBudget,
+      contingencyBuffer: currentPlan.contingencyBuffer,
       actualSpent: currentPlan.actualSpent + amount,
       savedAmount: currentPlan.savedAmount,
       isLocked: currentPlan.isLocked,

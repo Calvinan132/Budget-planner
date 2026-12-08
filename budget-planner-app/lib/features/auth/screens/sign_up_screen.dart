@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_text_styles.dart';
+import '../../../core/theme/app_theme.dart';
 import '../controllers/auth_controller.dart';
 import 'sign_in_screen.dart';
 
@@ -39,6 +40,21 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
       return;
     }
 
+    final emailRegex = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
+    if (!emailRegex.hasMatch(email)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Địa chỉ email không hợp lệ.')),
+      );
+      return;
+    }
+
+    if (password.length < 6) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Mật khẩu cần ít nhất 6 ký tự.')),
+      );
+      return;
+    }
+
     if (!_agreeTerms) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Vui lòng đồng ý với Điều khoản sử dụng.')),
@@ -52,6 +68,14 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
 
     if (success && mounted) {
       Navigator.pushNamedAndRemoveUntil(context, '/setup', (route) => false);
+    } else if (!success && mounted) {
+      final err = ref.read(authControllerProvider).errorMessage;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(err ?? 'Đăng ký không thành công. Vui lòng thử lại.'),
+          backgroundColor: AppColors.warningRed,
+        ),
+      );
     }
   }
 
@@ -60,7 +84,7 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
     final authState = ref.watch(authControllerProvider);
 
     return Scaffold(
-      backgroundColor: AppColors.scaffoldBackground,
+      backgroundColor: context.scaffoldBg,
       appBar: AppBar(
         leading: IconButton(
           icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 20),
@@ -78,7 +102,7 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
                 width: 64,
                 height: 64,
                 decoration: BoxDecoration(
-                  color: AppColors.primaryLight,
+                  color: context.softPrimaryBg,
                   borderRadius: BorderRadius.circular(20),
                 ),
                 child: const Icon(
@@ -90,14 +114,14 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
               const SizedBox(height: 20),
               Text(
                 'Tạo tài khoản mới',
-                style: AppTextStyles.headingLarge(color: AppColors.textPrimary).copyWith(
+                style: AppTextStyles.headingLarge(color: context.textPrimary).copyWith(
                   fontSize: 24,
                 ),
               ),
               const SizedBox(height: 6),
               Text(
                 'Bắt đầu hành trình tài chính thảnh thơi',
-                style: AppTextStyles.bodyMedium(color: AppColors.textSecondary),
+                style: AppTextStyles.bodyMedium(color: context.textSecondary),
               ),
               const SizedBox(height: 28),
 
@@ -105,8 +129,9 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
               Container(
                 padding: const EdgeInsets.all(20),
                 decoration: BoxDecoration(
-                  color: Colors.white,
+                  color: context.cardBg,
                   borderRadius: BorderRadius.circular(24),
+                  border: context.isDark ? Border.all(color: context.borderCol) : null,
                   boxShadow: [
                     BoxShadow(
                       color: Colors.black.withValues(alpha: 0.03),
