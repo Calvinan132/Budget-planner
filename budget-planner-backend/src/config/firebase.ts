@@ -10,6 +10,20 @@ const initFirebase = (): admin.app.App => {
     return admin.apps[0]!;
   }
 
+  // 0. Try loading from full JSON string in environment variable (easiest for Render/Railway)
+  if (env.FIREBASE_SERVICE_ACCOUNT_JSON) {
+    try {
+      const serviceAccount = JSON.parse(env.FIREBASE_SERVICE_ACCOUNT_JSON);
+      firebaseApp = admin.initializeApp({
+        credential: admin.credential.cert(serviceAccount),
+      });
+      console.log('[Firebase] Initialized using FIREBASE_SERVICE_ACCOUNT_JSON');
+      return firebaseApp;
+    } catch (err) {
+      console.warn('[Firebase] Failed to parse FIREBASE_SERVICE_ACCOUNT_JSON:', err);
+    }
+  }
+
   // 1. Try loading from service account JSON file path
   if (env.FIREBASE_SERVICE_ACCOUNT_PATH) {
     const absolutePath = path.isAbsolute(env.FIREBASE_SERVICE_ACCOUNT_PATH)

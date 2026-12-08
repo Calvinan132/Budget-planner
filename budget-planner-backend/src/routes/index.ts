@@ -3,6 +3,7 @@ import userRoutes from './userRoutes';
 import planRoutes from './planRoutes';
 import dailyRoutes from './dailyRoutes';
 import reportRoutes from './reportRoutes';
+import goalRoutes from './goalRoutes';
 import { flowMonitor } from '../middlewares/flowMonitorMiddleware';
 
 const router = Router();
@@ -11,5 +12,6 @@ router.use('/users', flowMonitor('backend_users'), userRoutes);
 router.use('/plans', flowMonitor('backend_plans'), planRoutes);
 router.use('/daily', flowMonitor('backend_daily'), dailyRoutes);
 router.use('/reports', flowMonitor('backend_reports'), reportRoutes);
+router.use('/goals', flowMonitor('backend_goals'), goalRoutes);
 
 export default router;

@@ -6,12 +6,17 @@ import routes from './routes';
 import { errorHandler } from './middlewares/errorHandler';
 import { HTTP_STATUS } from './constants/statusCodes';
 import { flowMonitor } from './middlewares/flowMonitorMiddleware';
+import { env } from './config/env';
 
 const app = express();
 
 // Global Middlewares
-app.use(cors());
-app.use(express.json());
+app.use(
+  cors({
+    origin: env.CORS_ORIGIN ? env.CORS_ORIGIN.split(',').map((o) => o.trim()) : true,
+  }),
+);
+app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: true }));
 
 // Health Check Route with Flow Monitoring
@@ -23,8 +28,9 @@ app.get('/health', flowMonitor('backend_health'), (req: Request, res: Response) 
   });
 });
 
-// AI Incident Logging Endpoint: Ghi lại sự cố tính năng ra file FLOW_INCIDENTS.md để AI đọc và fix
-app.post('/api/flow-monitor/incident', (req: Request, res: Response) => {
+// AI Incident Logging Endpoint (Development only — disabled in production)
+if (env.NODE_ENV !== 'production') {
+  app.post('/api/flow-monitor/incident', (req: Request, res: Response) => {
   const { nodeId, label, status, latencyMs, statusCode, message, details, targetEndpoint } = req.body;
   const timestamp = new Date().toISOString();
   const statusUpper = (status || 'DOWN').toUpperCase();
@@ -58,7 +64,8 @@ ${JSON.stringify(details || {}, null, 2)}
       res.status(500).json({ success: false, error: err.message });
     }
   }
-});
+  });
+}
 
 // API Routes
 app.use('/api', routes);

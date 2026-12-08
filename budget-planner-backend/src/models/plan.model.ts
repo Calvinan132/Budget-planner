@@ -30,6 +30,7 @@ export interface MonthlyPlan {
   totalPlanned: number; // Tổng số tiền tiêu dự kiến (tính theo activeDays)
   actualSpent: number; // Tổng chi tiêu thực tế
   savedAmount: number; // Tiền tiết kiệm (Heo đất)
+  contingencyBuffer?: number; // Quỹ dự phòng chi phát sinh (Nhóm 2)
   isLocked: boolean;
   dailyRoutines: DailyRoutine[];
   weeklyRoutines: WeeklyRoutine[];
@@ -64,6 +65,7 @@ export const createPlanSchema = z.object({
   activeDays: z.number().min(1).max(31).optional(), // Số ngày tính kế hoạch (client gửi lên)
   initialBudget: z.number().min(0, 'Initial budget must be non-negative').optional(),
   totalPlanned: z.number().min(0).optional(), // Client có thể gửi totalPlanned đã tính sẵn
+  contingencyBuffer: z.number().min(0, 'Contingency buffer must be non-negative').optional(),
   dailyRoutines: z.array(dailyRoutineSchema).default([]),
   weeklyRoutines: z.array(weeklyRoutineSchema).default([]),
   monthlyFixed: z.array(monthlyFixedSchema).default([]),
@@ -76,6 +78,7 @@ export const updatePlanSchema = z.object({
   activeDays: z.number().min(1).max(31).optional(),
   initialBudget: z.number().min(0, 'Initial budget must be non-negative').optional(),
   totalPlanned: z.number().min(0).optional(), // Client có thể gửi totalPlanned đã tính sẵn
+  contingencyBuffer: z.number().min(0, 'Contingency buffer must be non-negative').optional(),
   dailyRoutines: z.array(dailyRoutineSchema).optional(),
   weeklyRoutines: z.array(weeklyRoutineSchema).optional(),
   monthlyFixed: z.array(monthlyFixedSchema).optional(),

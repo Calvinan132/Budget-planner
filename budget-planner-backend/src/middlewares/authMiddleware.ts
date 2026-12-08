@@ -20,7 +20,8 @@ declare global {
 export const authMiddleware = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
   const authHeader = req.headers.authorization;
 
-  if (env.DEV_AUTH_BYPASS) {
+  // Never allow auth bypass in production
+  if (env.DEV_AUTH_BYPASS && env.NODE_ENV !== 'production') {
     // Development mode: Lấy user ID thật của người dùng được gửi từ App
     const devUid =
       (req.headers['x-user-id'] as string) ||

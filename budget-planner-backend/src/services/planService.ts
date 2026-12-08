@@ -101,6 +101,9 @@ export class PlanService {
       : this.calculateTotalPlannedForDays(activeDays, dailyRoutines, weeklyRoutines, monthlyFixed);
 
     const initialBudget = data.initialBudget !== undefined ? data.initialBudget : totalPlanned;
+    const contingencyBuffer = data.contingencyBuffer !== undefined
+      ? data.contingencyBuffer
+      : Math.round(totalPlanned * 0.1); // Mặc định 10% quỹ dự phòng
     const actualSpent = 0;
     // Tiền tiết kiệm = Số tiền người dùng nhập đầu tháng - Số tiền tiêu dự kiến theo kế hoạch
     const savedAmount = Math.round((initialBudget - totalPlanned) * 100) / 100;
@@ -117,6 +120,7 @@ export class PlanService {
       totalPlanned,
       actualSpent,
       savedAmount,
+      contingencyBuffer,
       isLocked: false,
       dailyRoutines,
       weeklyRoutines,
@@ -158,6 +162,7 @@ export class PlanService {
         totalPlanned: 12000000,
         actualSpent: 0,
         savedAmount: 3000000,
+        contingencyBuffer: 1200000,
         isLocked: false,
         dailyRoutines: [
           { id: 'd1', name: 'Ăn uống hàng ngày', amount: 60000 },
@@ -249,6 +254,10 @@ export class PlanService {
     const updatedStartDay = (data as any).startDay ?? currentPlan.startDay ?? 1;
     const updatedActiveDays = (data as any).activeDays ?? currentPlan.activeDays ?? (new Date(targetYear, targetMonth, 0).getDate() - updatedStartDay + 1);
 
+    const contingencyBuffer = data.contingencyBuffer !== undefined
+      ? data.contingencyBuffer
+      : (currentPlan.contingencyBuffer ?? Math.round(totalPlanned * 0.1));
+
     const updatedPlan: MonthlyPlan = {
       ...currentPlan,
       startDay: updatedStartDay,
@@ -256,6 +265,7 @@ export class PlanService {
       initialBudget,
       totalPlanned,
       savedAmount,
+      contingencyBuffer,
       isLocked: data.isLocked ?? currentPlan.isLocked,
       dailyRoutines,
       weeklyRoutines,
