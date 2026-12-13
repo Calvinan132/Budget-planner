@@ -6,6 +6,8 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/currency_formatter.dart';
 import '../../../models/budget_plan_model.dart';
 import '../../auth/controllers/auth_controller.dart';
+import '../../daily_checkin/controllers/daily_checkin_controller.dart';
+import '../../reports/controllers/report_controller.dart';
 import '../../../core/services/app_time_service.dart';
 import '../../../core/widgets/user_avatar.dart';
 import '../../../core/widgets/app_drawer.dart';
@@ -19,20 +21,9 @@ class MasterPlanInputScreen extends ConsumerStatefulWidget {
 }
 
 class _MasterPlanInputScreenState extends ConsumerState<MasterPlanInputScreen> {
-  List<RoutineItem> _dailyRoutines = [
-    RoutineItem(id: '1', name: 'Ăn sáng', amount: 20000),
-    RoutineItem(id: '2', name: 'Cà phê', amount: 35000),
-  ];
-
-  List<RoutineItem> _weeklyRoutines = [
-    RoutineItem(id: '3', name: 'Đi siêu thị', amount: 500000, frequencyPerWeek: 1),
-  ];
-
-  List<RoutineItem> _monthlyFixed = [
-    RoutineItem(id: '4', name: 'Tiền nhà', amount: 3500000),
-    RoutineItem(id: '5', name: 'Điện nước', amount: 500000),
-    RoutineItem(id: '6', name: 'Internet', amount: 250000),
-  ];
+  List<RoutineItem> _dailyRoutines = [];
+  List<RoutineItem> _weeklyRoutines = [];
+  List<RoutineItem> _monthlyFixed = [];
 
   BudgetPlanModel? _editingPlan;
   bool _hasPopulatedFromPlan = false;
@@ -173,6 +164,12 @@ class _MasterPlanInputScreenState extends ConsumerState<MasterPlanInputScreen> {
         : await notifier.savePlan(plan);
 
     if (success && mounted) {
+      // Đồng bộ ngầm Trang chủ & Báo cáo để số liệu cập nhật tức thì khi quay về
+      ref.read(dailyCheckInControllerProvider.notifier).loadTodayData(silent: true);
+      ref
+          .read(monthlyReportControllerProvider.notifier)
+          .loadReport(appTime.month, appTime.year);
+
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(isEditing
@@ -241,7 +238,7 @@ class _MasterPlanInputScreenState extends ConsumerState<MasterPlanInputScreen> {
           },
         ),
         title: Text(
-          'Financial Serenity',
+          'Lập kế hoạch',
           style: AppTextStyles.headingMedium(color: context.brandText).copyWith(
             fontSize: 18,
           ),
@@ -591,6 +588,19 @@ class _MasterPlanInputScreenState extends ConsumerState<MasterPlanInputScreen> {
           ),
           const SizedBox(height: 16),
 
+          if (items.isEmpty)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12.0),
+              child: Text(
+                'Chưa có khoản nào — bấm nút bên dưới để thêm.',
+                style: TextStyle(
+                  fontSize: 12.5,
+                  color: context.textSecondary,
+                  fontStyle: FontStyle.italic,
+                ),
+              ),
+            ),
+
           ...items.asMap().entries.map((entry) {
             final idx = entry.key;
             final item = entry.value;
@@ -609,6 +619,7 @@ class _MasterPlanInputScreenState extends ConsumerState<MasterPlanInputScreen> {
                           initialValue: item.name,
                           style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
                           decoration: InputDecoration(
+                            hintText: 'Tên khoản chi...',
                             fillColor: context.inputBg,
                             contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                             border: OutlineInputBorder(
@@ -628,10 +639,13 @@ class _MasterPlanInputScreenState extends ConsumerState<MasterPlanInputScreen> {
                       Expanded(
                         flex: 4,
                         child: TextFormField(
-                          initialValue: CurrencyFormatter.formatVND(item.amount, showSymbol: true),
+                          initialValue: item.amount > 0
+                              ? CurrencyFormatter.formatVND(item.amount, showSymbol: false)
+                              : '',
                           keyboardType: TextInputType.number,
                           style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
                           decoration: InputDecoration(
+                            hintText: 'Số tiền (đ)',
                             fillColor: context.inputBg,
                             contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                             border: OutlineInputBorder(

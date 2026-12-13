@@ -3,11 +3,16 @@ import '../../../core/network/dio_client.dart';
 import '../../../models/user_model.dart';
 import '../services/auth_service.dart';
 
-final dioClientProvider = Provider<DioClient>((ref) => DioClient());
+final dioClientProvider = Provider<DioClient>((ref) {
+  final client = DioClient();
+  ref.onDispose(() => client.dio.close(force: true));
+  return client;
+});
 
 final authServiceProvider = Provider<AuthService>((ref) {
-  final dioClient = ref.watch(dioClientProvider);
-  return AuthService(dioClient);
+  final client = DioClient(logTraffic: false);
+  ref.onDispose(() => client.dio.close(force: true));
+  return AuthService(client);
 });
 
 class AuthState {
@@ -42,42 +47,46 @@ class AuthController extends StateNotifier<AuthState> {
   AuthController(this._authService) : super(AuthState());
 
   Future<UserModel?> tryAutoLogin() async {
-    state = state.copyWith(isLoading: true, errorMessage: null);
-    try {
-      final user = await _authService.checkAutoLogin();
-      state = state.copyWith(user: user, isLoading: false);
-      return user;
-    } catch (e) {
-      state = state.copyWith(isLoading: false);
-      return null;
-    }
+    final user = await _authService.checkAutoLogin();
+    state = AuthState(user: user);
+    return user;
   }
 
-  Future<bool> signInWithEmail(String email, String password) async {
+  Future<void> syncCurrentUser(UserModel user) async {
+    final profile = await _authService.syncUserWithBackend(user);
+    state = AuthState(user: profile);
+  }
+
+  Future<bool> signInWithPassword(String identifier, String password) async {
+    if (state.isLoading) return false;
     state = state.copyWith(isLoading: true, errorMessage: null);
     try {
-      final user = await _authService.signInWithEmail(email, password);
+      final user = await _authService.signInWithPassword(identifier, password);
       state = state.copyWith(user: user, isLoading: false);
       return true;
     } catch (e) {
-      state = state.copyWith(isLoading: false, errorMessage: e.toString());
+      state = state.copyWith(isLoading: false, errorMessage: _errorMessage(e));
       return false;
     }
   }
 
-  Future<bool> signUpWithEmail(String email, String password, String displayName) async {
+  Future<bool> signUpWithEmail(
+      String email, String password, String displayName) async {
+    if (state.isLoading) return false;
     state = state.copyWith(isLoading: true, errorMessage: null);
     try {
-      final user = await _authService.signUpWithEmail(email, password, displayName);
+      final user =
+          await _authService.signUpWithEmail(email, password, displayName);
       state = state.copyWith(user: user, isLoading: false);
       return true;
     } catch (e) {
-      state = state.copyWith(isLoading: false, errorMessage: e.toString());
+      state = state.copyWith(isLoading: false, errorMessage: _errorMessage(e));
       return false;
     }
   }
 
   Future<bool> signInWithGoogle() async {
+    if (state.isLoading) return false;
     state = state.copyWith(isLoading: true, errorMessage: null);
     try {
       final user = await _authService.signInWithGoogle();
@@ -88,19 +97,20 @@ class AuthController extends StateNotifier<AuthState> {
       state = state.copyWith(isLoading: false);
       return false;
     } catch (e) {
-      state = state.copyWith(isLoading: false, errorMessage: e.toString());
+      state = state.copyWith(isLoading: false, errorMessage: _errorMessage(e));
       return false;
     }
   }
 
   Future<bool> sendPasswordResetEmail(String email) async {
+    if (state.isLoading) return false;
     state = state.copyWith(isLoading: true, errorMessage: null);
     try {
       await _authService.sendPasswordResetEmail(email);
       state = state.copyWith(isLoading: false);
       return true;
     } catch (e) {
-      state = state.copyWith(isLoading: false, errorMessage: e.toString());
+      state = state.copyWith(isLoading: false, errorMessage: _errorMessage(e));
       return false;
     }
   }
@@ -109,9 +119,18 @@ class AuthController extends StateNotifier<AuthState> {
     await _authService.signOut();
     state = AuthState();
   }
+
+  String _errorMessage(Object error) {
+    final message = error.toString();
+    if (message.startsWith('Exception: ')) {
+      return message.substring('Exception: '.length);
+    }
+    return 'Không thể hoàn tất yêu cầu. Vui lòng thử lại.';
+  }
 }
 
-final authControllerProvider = StateNotifierProvider<AuthController, AuthState>((ref) {
+final authControllerProvider =
+    StateNotifierProvider<AuthController, AuthState>((ref) {
   final authService = ref.watch(authServiceProvider);
   return AuthController(authService);
 });

@@ -1,12 +1,17 @@
 class ApiEndpoints {
-  // Base URL can be overridden via --dart-define=API_BASE_URL=https://...
+  // Base URL defaults to live Render backend; override via --dart-define=API_BASE_URL=... for local dev
   static String baseUrl = const String.fromEnvironment(
     'API_BASE_URL',
-    defaultValue: 'http://10.0.2.2:5001/api',
+    defaultValue: 'https://budget-planner-backend-5m61.onrender.com/api',
   );
 
   // Auth
   static const String syncUser = '/users/sync';
+  static const String resetFinancialData = '/users/reset-financial-data';
+  static const String sendEmailOtp = '/auth/otp/send';
+  static const String verifyEmailOtp = '/auth/otp/verify';
+  static const String signInWithUsername = '/auth/username/sign-in';
+  static const String username = '/auth/username';
 
   // Master Budget Plan
   static const String createPlan = '/plans';

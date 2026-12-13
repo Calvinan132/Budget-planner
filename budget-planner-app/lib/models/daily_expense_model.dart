@@ -4,6 +4,7 @@ class DailyExpenseModel {
   final String id;
   final String name;
   final double amount;
+  final double? actualAmount;
   final String category;
   final String status; // 'pending' | 'completed' | 'skipped'
   final DateTime date;
@@ -14,6 +15,7 @@ class DailyExpenseModel {
     required this.id,
     required this.name,
     required this.amount,
+    this.actualAmount,
     required this.category,
     this.status = 'pending',
     required this.date,
@@ -23,6 +25,9 @@ class DailyExpenseModel {
 
   bool get isCompleted => status == 'completed';
   bool get isSkipped => status == 'skipped';
+  double get displayAmount => isCompleted ? (actualAmount ?? amount) : amount;
+  double get spentAmount =>
+      !isSkipped && (isCompleted || isUnexpected) ? displayAmount : 0;
   ExpenseCategory get categoryInfo => ExpenseCategory.fromId(category);
 
   factory DailyExpenseModel.fromJson(Map<String, dynamic> json) {
@@ -36,6 +41,7 @@ class DailyExpenseModel {
       id: json['id'] ?? json['_id'] ?? '',
       name: name,
       amount: (json['amount'] as num?)?.toDouble() ?? 0.0,
+      actualAmount: (json['actualAmount'] as num?)?.toDouble(),
       category: cat,
       status: json['status'] ?? 'pending',
       date: json['date'] != null
@@ -51,6 +57,7 @@ class DailyExpenseModel {
       'id': id,
       'name': name,
       'amount': amount,
+      if (actualAmount != null) 'actualAmount': actualAmount,
       'category': category,
       'status': status,
       'date': date.toIso8601String(),
@@ -63,6 +70,7 @@ class DailyExpenseModel {
     String? id,
     String? name,
     double? amount,
+    double? actualAmount,
     String? category,
     String? status,
     DateTime? date,
@@ -73,6 +81,9 @@ class DailyExpenseModel {
       id: id ?? this.id,
       name: name ?? this.name,
       amount: amount ?? this.amount,
+      actualAmount: (status ?? this.status) == 'completed'
+          ? (actualAmount ?? this.actualAmount)
+          : null,
       category: category ?? this.category,
       status: status ?? this.status,
       date: date ?? this.date,

@@ -79,37 +79,7 @@ class SavingsGoalModel {
     );
   }
 
-  /// Danh sách hũ mục tiêu mặc định ban đầu (bắt đầu từ 0đ thực tế)
-  static List<SavingsGoalModel> defaultGoals() {
-    return const [
-      SavingsGoalModel(
-        id: 'goal_travel',
-        title: 'Chuyến du lịch hè 🏖️',
-        targetAmount: 5000000,
-        savedAmount: 0,
-        icon: Icons.flight_takeoff_rounded,
-        color: Color(0xFF0284C7),
-        isActive: true, // Hũ mặc định đang nuôi
-      ),
-      SavingsGoalModel(
-        id: 'goal_emergency',
-        title: 'Quỹ khẩn cấp 🛡️',
-        targetAmount: 10000000,
-        savedAmount: 0,
-        icon: Icons.shield_rounded,
-        color: Color(0xFF059669),
-        isActive: false,
-      ),
-      SavingsGoalModel(
-        id: 'goal_tech',
-        title: 'Mua đồ công nghệ 📱',
-        targetAmount: 15000000,
-        savedAmount: 0,
-        icon: Icons.devices_rounded,
-        color: Color(0xFF7C3AED),
-        isActive: false,
-      ),
-    ];
-  }
+  /// Người dùng mới bắt đầu hoàn toàn trắng (không tạo sẵn mục tiêu mẫu)
+  static List<SavingsGoalModel> defaultGoals() => const [];
 }
 

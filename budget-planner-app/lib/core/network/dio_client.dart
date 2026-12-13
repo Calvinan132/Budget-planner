@@ -6,12 +6,12 @@ import 'auth_interceptor.dart';
 class DioClient {
   late final Dio _dio;
 
-  DioClient() {
+  DioClient({bool logTraffic = true}) {
     _dio = Dio(
       BaseOptions(
         baseUrl: ApiEndpoints.baseUrl,
-        connectTimeout: const Duration(seconds: 4),
-        receiveTimeout: const Duration(seconds: 10),
+        connectTimeout: const Duration(seconds: 6),
+        receiveTimeout: const Duration(seconds: 30),
         headers: {
           'Content-Type': 'application/json',
           'Accept': 'application/json',
@@ -20,7 +20,7 @@ class DioClient {
     );
 
     _dio.interceptors.add(AuthInterceptor(_dio));
-    if (kDebugMode) {
+    if (kDebugMode && logTraffic) {
       _dio.interceptors.add(
         LogInterceptor(
           request: true,

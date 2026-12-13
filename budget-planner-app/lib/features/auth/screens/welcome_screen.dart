@@ -3,8 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_text_styles.dart';
 import '../../../core/theme/app_theme.dart';
-import '../../budget_setup/controllers/budget_plan_controller.dart';
 import '../controllers/auth_controller.dart';
+import 'auth_form_support.dart';
 import 'sign_in_screen.dart';
 import 'sign_up_screen.dart';
 
@@ -52,7 +52,8 @@ class WelcomeScreen extends ConsumerWidget {
               Text(
                 'Chào mừng bạn đến với',
                 textAlign: TextAlign.center,
-                style: AppTextStyles.headingSmall(color: context.textPrimary).copyWith(
+                style: AppTextStyles.headingSmall(color: context.textPrimary)
+                    .copyWith(
                   fontWeight: FontWeight.w600,
                   fontSize: 18,
                 ),
@@ -61,7 +62,8 @@ class WelcomeScreen extends ConsumerWidget {
               Text(
                 'Budget Planner',
                 textAlign: TextAlign.center,
-                style: AppTextStyles.headingLarge(color: context.brandText).copyWith(
+                style: AppTextStyles.headingLarge(color: context.brandText)
+                    .copyWith(
                   fontSize: 32,
                   fontWeight: FontWeight.w800,
                   letterSpacing: -0.5,
@@ -71,7 +73,8 @@ class WelcomeScreen extends ConsumerWidget {
               Text(
                 'Sự thanh thản tài chính bắt đầu từ\nđây.',
                 textAlign: TextAlign.center,
-                style: AppTextStyles.bodyMedium(color: AppColors.textSecondary).copyWith(
+                style: AppTextStyles.bodyMedium(color: AppColors.textSecondary)
+                    .copyWith(
                   fontSize: 15,
                   height: 1.4,
                 ),
@@ -97,18 +100,23 @@ class WelcomeScreen extends ConsumerWidget {
                         ),
                       ),
                       onPressed: () async {
+                        final messenger = ScaffoldMessenger.of(context);
                         final success = await ref
                             .read(authControllerProvider.notifier)
                             .signInWithGoogle();
                         if (success && context.mounted) {
-                          // Check if user has an existing plan for this month
-                          final plan = await ref.read(budgetPlanServiceProvider).getCurrentPlan();
-                          if (context.mounted) {
-                            if (plan != null) {
-                              Navigator.pushReplacementNamed(context, '/home');
-                            } else {
-                              Navigator.pushReplacementNamed(context, '/setup');
-                            }
+                          Navigator.pushNamedAndRemoveUntil(
+                              context, '/', (_) => false);
+                        } else if (context.mounted) {
+                          final err =
+                              ref.read(authControllerProvider).errorMessage;
+                          if (err != null && err.isNotEmpty) {
+                            messenger.showSnackBar(
+                              SnackBar(
+                                content: Text(err),
+                                backgroundColor: AppColors.warningRed,
+                              ),
+                            );
                           }
                         }
                       },
@@ -133,7 +141,9 @@ class WelcomeScreen extends ConsumerWidget {
                           const SizedBox(width: 12),
                           Text(
                             'Đăng nhập bằng Google',
-                            style: AppTextStyles.button(color: context.textPrimary).copyWith(
+                            style:
+                                AppTextStyles.button(color: context.textPrimary)
+                                    .copyWith(
                               fontWeight: FontWeight.w600,
                             ),
                           ),
@@ -150,12 +160,15 @@ class WelcomeScreen extends ConsumerWidget {
                           onPressed: () {
                             Navigator.push(
                               context,
-                              MaterialPageRoute(builder: (_) => const SignInScreen()),
+                              MaterialPageRoute(
+                                  builder: (_) => const SignInScreen()),
                             );
                           },
                           child: Text(
-                            'Đăng nhập bằng Email',
-                            style: AppTextStyles.bodyMedium(color: AppColors.primaryDark).copyWith(
+                            'Đăng nhập',
+                            style: AppTextStyles.bodyMedium(
+                                    color: AppColors.primaryDark)
+                                .copyWith(
                               fontWeight: FontWeight.w600,
                             ),
                           ),
@@ -168,12 +181,15 @@ class WelcomeScreen extends ConsumerWidget {
                           onPressed: () {
                             Navigator.push(
                               context,
-                              MaterialPageRoute(builder: (_) => const SignUpScreen()),
+                              MaterialPageRoute(
+                                  builder: (_) => const SignUpScreen()),
                             );
                           },
                           child: Text(
                             'Tạo tài khoản mới',
-                            style: AppTextStyles.bodyMedium(color: AppColors.primaryDark).copyWith(
+                            style: AppTextStyles.bodyMedium(
+                                    color: AppColors.primaryDark)
+                                .copyWith(
                               fontWeight: FontWeight.w600,
                             ),
                           ),
@@ -185,15 +201,7 @@ class WelcomeScreen extends ConsumerWidget {
 
               const SizedBox(height: 20),
 
-              // Footer text matching Stitch AI
-              Text(
-                'Bằng việc tiếp tục, bạn đồng ý với Điều khoản và\nChính sách bảo mật.',
-                textAlign: TextAlign.center,
-                style: AppTextStyles.bodyMedium(color: AppColors.textMuted).copyWith(
-                  fontSize: 11,
-                  height: 1.3,
-                ),
-              ),
+              AuthPolicyLinks(enabled: !authState.isLoading),
               const SizedBox(height: 12),
             ],
           ),

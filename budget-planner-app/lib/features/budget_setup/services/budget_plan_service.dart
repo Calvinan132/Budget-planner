@@ -9,6 +9,7 @@ import '../../../models/budget_plan_model.dart';
 class BudgetPlanService {
   final DioClient _dioClient;
   final OfflineCacheService _cacheService = OfflineCacheService();
+  final int _financialGeneration = OfflineCacheService().financialChanges.value;
 
   BudgetPlanService(this._dioClient);
 
@@ -29,11 +30,13 @@ class BudgetPlanService {
           'year': appTime.year,
           'startDay': startDay,
           'activeDays': activeDays,
-          'totalPlanned': plan.totalPlanned, // Gửi lên totalPlanned đã tính đúng theo ngày còn lại
+          'totalPlanned': plan
+              .totalPlanned, // Gửi lên totalPlanned đã tính đúng theo ngày còn lại
         },
       );
       final saved = BudgetPlanModel.fromJson(response.data['data']);
-      await _cacheService.cacheCurrentPlan(saved);
+      await _cacheService.cacheCurrentPlan(saved,
+          generation: _financialGeneration);
       return saved;
     } catch (e) {
       debugPrint('[BudgetPlanService] Network create plan failed: $e');
@@ -43,26 +46,50 @@ class BudgetPlanService {
 
   Future<BudgetPlanModel?> getCurrentPlan() async {
     try {
-      final response = await _dioClient.dio.get(ApiEndpoints.currentPlan);
-      if (response.data != null && response.data['data'] != null) {
-        final plan = BudgetPlanModel.fromJson(response.data['data']);
-        await _cacheService.cacheCurrentPlan(plan);
-        return plan;
-      }
-      return null;
-    } on DioException catch (dioErr) {
-      if (dioErr.response?.statusCode == 404) {
-        // Backend confirms: No plan exists for the current month!
-        debugPrint('[BudgetPlanService] No active plan found for this month (404).');
-        return null;
-      }
-      // If network unreachable, check if we have a cached plan for this month
-      debugPrint('[BudgetPlanService] DioException checking cache: $dioErr');
-      return await _cacheService.getCachedCurrentPlan();
+      return await fetchCurrentPlan();
     } catch (e) {
-      debugPrint('[BudgetPlanService] Error fetching plan, checking offline cache: $e');
+      debugPrint(
+          '[BudgetPlanService] Error fetching plan, checking offline cache: $e');
       return await _cacheService.getCachedCurrentPlan();
     }
+  }
+
+  /// Returns null only when the server confirms that the plan is missing.
+  Future<BudgetPlanModel?> fetchCurrentPlan() async {
+    try {
+      final response = await _dioClient.dio.get(ApiEndpoints.currentPlan);
+      final data = response.data;
+      if (data is! Map<String, dynamic> ||
+          data['success'] != true ||
+          data['data'] is! Map<String, dynamic>) {
+        throw const FormatException('Invalid current plan response');
+      }
+      final plan =
+          BudgetPlanModel.fromJson(data['data'] as Map<String, dynamic>);
+      if (plan.id == null || plan.id!.isEmpty) {
+        throw const FormatException('Current plan response has no ID');
+      }
+      await _cacheService.cacheCurrentPlan(plan,
+          generation: _financialGeneration);
+      return plan;
+    } on DioException catch (error) {
+      final data = error.response?.data;
+      if (error.response?.statusCode == 404 &&
+          data is Map &&
+          data['message'] == 'No active plan found for the specified month') {
+        return null;
+      }
+      rethrow;
+    }
+  }
+
+  Future<BudgetPlanModel?> getCachedPlanForUser(String uid) async {
+    final plan = await _cacheService.getCachedCurrentPlan();
+    final version = await _cacheService.financialVersion(uid);
+    final dataId = version == '0' ? uid : '$uid~$version';
+    final now = DateTime.now().toUtc().add(const Duration(hours: 7));
+    final month = now.month.toString().padLeft(2, '0');
+    return plan?.id == '${dataId}_${now.year}_$month' ? plan : null;
   }
 
   Future<BudgetPlanModel> updateCurrentPlan(BudgetPlanModel plan) async {
@@ -81,7 +108,8 @@ class BudgetPlanService {
         },
       );
       final updated = BudgetPlanModel.fromJson(response.data['data']);
-      await _cacheService.cacheCurrentPlan(updated);
+      await _cacheService.cacheCurrentPlan(updated,
+          generation: _financialGeneration);
       return updated;
     } catch (e) {
       debugPrint('[BudgetPlanService] Network update plan failed: $e');

@@ -30,7 +30,7 @@ class PiggyBankCard extends ConsumerWidget {
         : currentSavings;
     final double safeGoal = effectiveGoal > 0 ? effectiveGoal : 1.0;
     final double progress = (displaySavings / safeGoal).clamp(0.0, 1.0);
-    final String percentageStr = ((displaySavings / safeGoal) * 100).toStringAsFixed(1);
+    final String percentageStr = (displaySavings > 0 ? (displaySavings / safeGoal) * 100 : 0.0).toStringAsFixed(1);
 
     return Material(
       color: Colors.transparent,
@@ -149,9 +149,12 @@ class PiggyBankCard extends ConsumerWidget {
                 duration: const Duration(milliseconds: 700),
                 curve: Curves.easeOutCubic,
                 builder: (context, animatedValue, child) {
+                  final formatted = CurrencyFormatter.formatVND(animatedValue);
+                  final displayText = animatedValue > 0 ? '+$formatted' : formatted;
+                  final valueColor = animatedValue < 0 ? AppColors.warningRed : context.brandText;
                   return Text(
-                    '+${CurrencyFormatter.formatVND(animatedValue)}',
-                    style: AppTextStyles.headingLarge(color: context.brandText).copyWith(
+                    displayText,
+                    style: AppTextStyles.headingLarge(color: valueColor).copyWith(
                       fontSize: 30,
                       fontWeight: FontWeight.w800,
                       letterSpacing: -0.5,

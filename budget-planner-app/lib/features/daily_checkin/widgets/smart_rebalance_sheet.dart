@@ -107,19 +107,27 @@ class SmartRebalanceSheet extends ConsumerWidget {
                 padding: const EdgeInsets.all(18),
                 decoration: BoxDecoration(
                   gradient: LinearGradient(
-                    colors: isExceeded
-                        ? [const Color(0xFFFEF2F2), const Color(0xFFFEE2E2)]
-                        : (isAhead
-                            ? [const Color(0xFFF0FDF4), const Color(0xFFDCFCE7)]
-                            : [const Color(0xFFFFFBEB), const Color(0xFFFEF3C7)]),
+                    colors: context.isDark
+                        ? (isExceeded
+                            ? [AppColors.warningRed.withValues(alpha: 0.18), AppColors.warningRed.withValues(alpha: 0.1)]
+                            : (isAhead
+                                ? [const Color(0xFF1A2E25), const Color(0xFF143528)]
+                                : [AppColors.orangeTag.withValues(alpha: 0.18), AppColors.orangeTag.withValues(alpha: 0.1)]))
+                        : (isExceeded
+                            ? [const Color(0xFFFEF2F2), const Color(0xFFFEE2E2)]
+                            : (isAhead
+                                ? [const Color(0xFFF0FDF4), const Color(0xFFDCFCE7)]
+                                : [const Color(0xFFFFFBEB), const Color(0xFFFEF3C7)])),
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
                   ),
                   borderRadius: BorderRadius.circular(20),
                   border: Border.all(
-                    color: isExceeded
-                        ? const Color(0xFFFECACA)
-                        : (isAhead ? const Color(0xFFBBF7D0) : const Color(0xFFFDE68A)),
+                    color: context.isDark
+                        ? context.borderCol
+                        : (isExceeded
+                            ? const Color(0xFFFECACA)
+                            : (isAhead ? const Color(0xFFBBF7D0) : const Color(0xFFFDE68A))),
                   ),
                 ),
                 child: Column(

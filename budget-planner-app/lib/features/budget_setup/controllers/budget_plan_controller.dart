@@ -74,9 +74,9 @@ class BudgetPlanController extends StateNotifier<BudgetPlanState> {
     }
   }
 
-  void incrementActualSpent(double amount) {
+  void incrementActualSpent(double amount, {double savedDelta = 0}) {
     if (state.plan == null) return;
-    
+
     final currentPlan = state.plan!;
     final updatedPlan = BudgetPlanModel(
       id: currentPlan.id,
@@ -89,8 +89,8 @@ class BudgetPlanController extends StateNotifier<BudgetPlanState> {
       totalPlanned: currentPlan.totalPlanned,
       initialBudget: currentPlan.initialBudget,
       contingencyBuffer: currentPlan.contingencyBuffer,
-      actualSpent: currentPlan.actualSpent + amount,
-      savedAmount: currentPlan.savedAmount,
+      actualSpent: (currentPlan.actualSpent + amount).clamp(0.0, double.infinity),
+      savedAmount: currentPlan.savedAmount + savedDelta,
       isLocked: currentPlan.isLocked,
     );
 

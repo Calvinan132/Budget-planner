@@ -40,7 +40,7 @@ class PlanOverviewScreen extends ConsumerWidget {
           },
         ),
         title: Text(
-          'Financial Serenity',
+          'Kế hoạch ngân sách',
           style: AppTextStyles.headingMedium(color: context.brandText).copyWith(
             fontSize: 18,
           ),

@@ -3,8 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_text_styles.dart';
 import '../../../core/theme/app_theme.dart';
-import '../../budget_setup/controllers/budget_plan_controller.dart';
 import '../controllers/auth_controller.dart';
+import 'auth_form_support.dart';
 import 'sign_up_screen.dart';
 
 class SignInScreen extends ConsumerStatefulWidget {
@@ -15,56 +15,73 @@ class SignInScreen extends ConsumerStatefulWidget {
 }
 
 class _SignInScreenState extends ConsumerState<SignInScreen> {
-  final _emailController = TextEditingController();
+  final _loginController = TextEditingController();
   final _passwordController = TextEditingController();
   bool _obscurePassword = true;
+  String? _loginError;
+  String? _passwordError;
 
   @override
   void dispose() {
-    _emailController.dispose();
+    _loginController.dispose();
     _passwordController.dispose();
     super.dispose();
   }
 
-  void _submit() async {
-    final email = _emailController.text.trim();
-    final password = _passwordController.text.trim();
-
-    if (email.isEmpty || password.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Vui lòng nhập đầy đủ email và mật khẩu.')),
-      );
-      return;
-    }
+  Future<void> _submit() async {
+    if (ref.read(authControllerProvider).isLoading) return;
+    final login = _loginController.text.trim();
+    final password = _passwordController.text;
+    setState(() {
+      _loginError = login.isEmpty
+          ? 'Nhập tên đăng nhập hoặc email.'
+          : (login.contains('@')
+              ? validateAuthEmail(login)
+              : validateAuthUsername(login));
+      _passwordError = password.isEmpty ? 'Nhập mật khẩu.' : null;
+    });
+    if (_loginError != null || _passwordError != null) return;
 
     final success = await ref
         .read(authControllerProvider.notifier)
-        .signInWithEmail(email, password);
-
-    if (success && mounted) {
-      final plan = await ref.read(budgetPlanServiceProvider).getCurrentPlan();
-      if (!mounted) return;
-      final nav = Navigator.of(context);
-      if (plan != null) {
-        nav.pushNamedAndRemoveUntil('/home', (route) => false);
-      } else {
-        nav.pushNamedAndRemoveUntil('/setup', (route) => false);
-      }
-    } else if (mounted) {
-      final err = ref.read(authControllerProvider).errorMessage;
+        .signInWithPassword(login, password);
+    if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
+    if (success) {
+      Navigator.pushNamedAndRemoveUntil(context, '/', (_) => false);
+      return;
+    }
+    final error = ref.read(authControllerProvider).errorMessage;
+    if (error == 'Tên đăng nhập, email hoặc mật khẩu không chính xác.') {
+      setState(() => _passwordError = error);
+    } else if (error != null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(err ?? 'Đăng nhập không thành công, vui lòng thử lại.'),
-          backgroundColor: AppColors.warningRed,
-        ),
+        SnackBar(content: Text(error), backgroundColor: AppColors.warningRed),
+      );
+    }
+  }
+
+  Future<void> _signInWithGoogle() async {
+    final success =
+        await ref.read(authControllerProvider.notifier).signInWithGoogle();
+    if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
+    if (success) {
+      Navigator.pushNamedAndRemoveUntil(context, '/', (_) => false);
+      return;
+    }
+    final error = ref.read(authControllerProvider).errorMessage;
+    if (error != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(error), backgroundColor: AppColors.warningRed),
       );
     }
   }
 
   void _showForgotPasswordSheet(BuildContext context) {
-    final resetEmailController = TextEditingController(text: _emailController.text.trim());
+    final login = _loginController.text.trim();
+    var resetEmail = login.contains('@') ? login : '';
     bool isSubmitting = false;
     bool isDone = false;
+    String? resetError;
 
     showModalBottomSheet(
       context: context,
@@ -74,11 +91,13 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
         return StatefulBuilder(
           builder: (ctx, setSheetState) {
             return Padding(
-              padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
+              padding:
+                  EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
               child: Container(
                 decoration: BoxDecoration(
                   color: ctx.cardBg,
-                  borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+                  borderRadius:
+                      const BorderRadius.vertical(top: Radius.circular(28)),
                 ),
                 padding: const EdgeInsets.fromLTRB(24, 20, 24, 32),
                 child: Column(
@@ -120,14 +139,18 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                           children: [
                             Text(
                               'Quên mật khẩu?',
-                              style: AppTextStyles.headingSmall(color: AppColors.textPrimary).copyWith(
+                              style: AppTextStyles.headingSmall(
+                                      color: AppColors.textPrimary)
+                                  .copyWith(
                                 fontSize: 18,
                                 fontWeight: FontWeight.w700,
                               ),
                             ),
                             Text(
                               'Chúng tôi sẽ gửi link đặt lại mật khẩu',
-                              style: AppTextStyles.bodyMedium(color: AppColors.textSecondary).copyWith(fontSize: 13),
+                              style: AppTextStyles.bodyMedium(
+                                      color: AppColors.textSecondary)
+                                  .copyWith(fontSize: 13),
                             ),
                           ],
                         ),
@@ -148,12 +171,15 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                         ),
                         child: Row(
                           children: [
-                            const Icon(Icons.check_circle_rounded, color: AppColors.primaryDark, size: 22),
+                            const Icon(Icons.check_circle_rounded,
+                                color: AppColors.primaryDark, size: 22),
                             const SizedBox(width: 12),
                             Expanded(
                               child: Text(
                                 'Email đặt lại mật khẩu đã được gửi!\nKiểm tra hộp thư (kể cả mục Spam).',
-                                style: AppTextStyles.bodyMedium(color: AppColors.primaryDark).copyWith(
+                                style: AppTextStyles.bodyMedium(
+                                        color: AppColors.primaryDark)
+                                    .copyWith(
                                   fontWeight: FontWeight.w600,
                                   fontSize: 13,
                                   height: 1.4,
@@ -170,26 +196,38 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                           style: ElevatedButton.styleFrom(
                             backgroundColor: AppColors.primaryDark,
                             minimumSize: const Size(double.infinity, 50),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                            shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(14)),
                           ),
                           onPressed: () => Navigator.pop(sheetContext),
-                          child: const Text('Đã hiểu', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
+                          child: const Text('Đã hiểu',
+                              style: TextStyle(
+                                  fontSize: 15, fontWeight: FontWeight.bold)),
                         ),
                       ),
                     ] else ...[
                       // Email input
                       Text(
                         'Email',
-                        style: AppTextStyles.bodyMedium(color: AppColors.textPrimary).copyWith(fontWeight: FontWeight.w600),
+                        style: AppTextStyles.bodyMedium(
+                                color: AppColors.textPrimary)
+                            .copyWith(fontWeight: FontWeight.w600),
                       ),
                       const SizedBox(height: 6),
-                      TextField(
-                        controller: resetEmailController,
+                      TextFormField(
+                        initialValue: resetEmail,
                         keyboardType: TextInputType.emailAddress,
                         autofocus: true,
-                        decoration: const InputDecoration(
+                        enabled: !isSubmitting,
+                        onChanged: (value) => setSheetState(() {
+                          resetEmail = value;
+                          resetError = null;
+                        }),
+                        decoration: InputDecoration(
                           hintText: 'name@example.com',
-                          prefixIcon: Icon(Icons.mail_outline_rounded, size: 20, color: AppColors.textMuted),
+                          errorText: resetError,
+                          prefixIcon: const Icon(Icons.mail_outline_rounded,
+                              size: 20, color: AppColors.textMuted),
                         ),
                       ),
                       const SizedBox(height: 20),
@@ -199,48 +237,49 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                           style: ElevatedButton.styleFrom(
                             backgroundColor: AppColors.primaryDark,
                             minimumSize: const Size(double.infinity, 52),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                            shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(14)),
                           ),
                           onPressed: isSubmitting
                               ? null
                               : () async {
-                                  final email = resetEmailController.text.trim();
-                                  if (email.isEmpty) {
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      const SnackBar(content: Text('Vui lòng nhập địa chỉ email.')),
-                                    );
+                                  final email = resetEmail.trim();
+                                  final error = validateAuthEmail(email);
+                                  if (error != null) {
+                                    setSheetState(() => resetError = error);
                                     return;
                                   }
-                                  setSheetState(() => isSubmitting = true);
+                                  setSheetState(() {
+                                    isSubmitting = true;
+                                    resetError = null;
+                                  });
                                   final success = await ref
                                       .read(authControllerProvider.notifier)
                                       .sendPasswordResetEmail(email);
-                                  if (!ctx.mounted) return;
-                                  if (success) {
-                                    setSheetState(() {
-                                      isSubmitting = false;
-                                      isDone = true;
-                                    });
-                                  } else {
-                                    setSheetState(() => isSubmitting = false);
-                                    if (mounted) {
-                                      final err = ref.read(authControllerProvider).errorMessage;
-                                      ScaffoldMessenger.of(context).showSnackBar(
-                                        SnackBar(
-                                          content: Text(err ?? 'Gửi email không thành công. Vui lòng thử lại.'),
-                                          backgroundColor: AppColors.warningRed,
-                                        ),
-                                      );
+                                  if (!ctx.mounted || !mounted) return;
+                                  final requestError = ref
+                                      .read(authControllerProvider)
+                                      .errorMessage;
+                                  setSheetState(() {
+                                    isSubmitting = false;
+                                    isDone = success;
+                                    if (!success) {
+                                      resetError = requestError ??
+                                          'Chưa gửi được email. Vui lòng thử lại.';
                                     }
-                                  }
+                                  });
                                 },
                           child: isSubmitting
                               ? const SizedBox(
                                   width: 20,
                                   height: 20,
-                                  child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                                  child: CircularProgressIndicator(
+                                      strokeWidth: 2, color: Colors.white),
                                 )
-                              : const Text('Gửi email đặt lại', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
+                              : const Text('Gửi email đặt lại',
+                                  style: TextStyle(
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.bold)),
                         ),
                       ),
                     ],
@@ -251,19 +290,19 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
           },
         );
       },
-    ).whenComplete(() => resetEmailController.dispose());
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final authState = ref.watch(authControllerProvider);
 
-    return Scaffold(
+    final scaffold = Scaffold(
       backgroundColor: context.scaffoldBg,
       appBar: AppBar(
         leading: IconButton(
           icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 20),
-          onPressed: () => Navigator.pop(context),
+          onPressed: authState.isLoading ? null : () => Navigator.pop(context),
         ),
       ),
       body: SafeArea(
@@ -281,7 +320,8 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                   borderRadius: BorderRadius.circular(20),
                   boxShadow: [
                     BoxShadow(
-                      color: Colors.black.withValues(alpha: context.isDark ? 0.2 : 0.04),
+                      color: Colors.black
+                          .withValues(alpha: context.isDark ? 0.2 : 0.04),
                       blurRadius: 10,
                       offset: const Offset(0, 4),
                     ),
@@ -296,7 +336,8 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
               const SizedBox(height: 20),
               Text(
                 'Chào mừng trở lại',
-                style: AppTextStyles.headingLarge(color: context.textPrimary).copyWith(
+                style: AppTextStyles.headingLarge(color: context.textPrimary)
+                    .copyWith(
                   fontSize: 24,
                 ),
               ),
@@ -313,7 +354,9 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                 decoration: BoxDecoration(
                   color: context.cardBg,
                   borderRadius: BorderRadius.circular(24),
-                  border: context.isDark ? Border.all(color: context.borderCol) : null,
+                  border: context.isDark
+                      ? Border.all(color: context.borderCol)
+                      : null,
                   boxShadow: [
                     BoxShadow(
                       color: Colors.black.withValues(alpha: 0.03),
@@ -326,24 +369,37 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Email',
-                      style: AppTextStyles.bodyMedium(color: AppColors.textPrimary).copyWith(
+                      'Tên đăng nhập hoặc email',
+                      style:
+                          AppTextStyles.bodyMedium(color: AppColors.textPrimary)
+                              .copyWith(
                         fontWeight: FontWeight.w600,
                       ),
                     ),
                     const SizedBox(height: 6),
                     TextField(
-                      controller: _emailController,
+                      controller: _loginController,
                       keyboardType: TextInputType.emailAddress,
-                      decoration: const InputDecoration(
-                        hintText: 'name@example.com',
-                        prefixIcon: Icon(Icons.mail_outline_rounded, size: 20, color: AppColors.textMuted),
+                      autocorrect: false,
+                      autofillHints: const [AutofillHints.username],
+                      enabled: !authState.isLoading,
+                      onChanged: (_) => setState(() {
+                        _loginError = null;
+                        _passwordError = null;
+                      }),
+                      decoration: InputDecoration(
+                        errorText: _loginError,
+                        hintText: 'Tên đăng nhập hoặc email',
+                        prefixIcon: const Icon(Icons.mail_outline_rounded,
+                            size: 20, color: AppColors.textMuted),
                       ),
                     ),
                     const SizedBox(height: 16),
                     Text(
                       'Mật khẩu',
-                      style: AppTextStyles.bodyMedium(color: AppColors.textPrimary).copyWith(
+                      style:
+                          AppTextStyles.bodyMedium(color: AppColors.textPrimary)
+                              .copyWith(
                         fontWeight: FontWeight.w600,
                       ),
                     ),
@@ -351,9 +407,14 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                     TextField(
                       controller: _passwordController,
                       obscureText: _obscurePassword,
+                      autofillHints: const [AutofillHints.password],
+                      enabled: !authState.isLoading,
+                      onChanged: (_) => setState(() => _passwordError = null),
                       decoration: InputDecoration(
+                        errorText: _passwordError,
                         hintText: '••••••••',
-                        prefixIcon: const Icon(Icons.lock_outline_rounded, size: 20, color: AppColors.textMuted),
+                        prefixIcon: const Icon(Icons.lock_outline_rounded,
+                            size: 20, color: AppColors.textMuted),
                         suffixIcon: IconButton(
                           icon: Icon(
                             _obscurePassword
@@ -374,7 +435,9 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                     Align(
                       alignment: Alignment.centerRight,
                       child: TextButton(
-                        onPressed: () => _showForgotPasswordSheet(context),
+                        onPressed: authState.isLoading
+                            ? null
+                            : () => _showForgotPasswordSheet(context),
                         style: TextButton.styleFrom(
                           padding: EdgeInsets.zero,
                           minimumSize: Size.zero,
@@ -382,7 +445,9 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                         ),
                         child: Text(
                           'Quên mật khẩu?',
-                          style: AppTextStyles.bodyMedium(color: AppColors.primaryDark).copyWith(
+                          style: AppTextStyles.bodyMedium(
+                                  color: AppColors.primaryDark)
+                              .copyWith(
                             fontWeight: FontWeight.w600,
                             fontSize: 13,
                           ),
@@ -391,7 +456,9 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                     ),
                     const SizedBox(height: 20),
                     if (authState.isLoading)
-                      const Center(child: CircularProgressIndicator(color: AppColors.primary))
+                      const Center(
+                          child: CircularProgressIndicator(
+                              color: AppColors.primary))
                     else
                       ElevatedButton(
                         style: ElevatedButton.styleFrom(
@@ -405,7 +472,9 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                         child: const Row(
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
-                            Text('Đăng nhập', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                            Text('Đăng nhập',
+                                style: TextStyle(
+                                    fontSize: 16, fontWeight: FontWeight.bold)),
                             SizedBox(width: 8),
                             Icon(Icons.arrow_forward_rounded, size: 20),
                           ],
@@ -417,7 +486,9 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                         Expanded(child: Divider(color: AppColors.borderLight)),
                         Padding(
                           padding: EdgeInsets.symmetric(horizontal: 12),
-                          child: Text('hoặc', style: TextStyle(color: AppColors.textMuted, fontSize: 13)),
+                          child: Text('hoặc',
+                              style: TextStyle(
+                                  color: AppColors.textMuted, fontSize: 13)),
                         ),
                         Expanded(child: Divider(color: AppColors.borderLight)),
                       ],
@@ -432,32 +503,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                           borderRadius: BorderRadius.circular(14),
                         ),
                       ),
-                      onPressed: () async {
-                        final nav = Navigator.of(context);
-                        final messenger = ScaffoldMessenger.of(context);
-                        final success = await ref
-                            .read(authControllerProvider.notifier)
-                            .signInWithGoogle();
-                        if (success && mounted) {
-                          final plan = await ref.read(budgetPlanServiceProvider).getCurrentPlan();
-                          if (!mounted) return;
-                          if (plan != null) {
-                            nav.pushNamedAndRemoveUntil('/home', (route) => false);
-                          } else {
-                            nav.pushNamedAndRemoveUntil('/setup', (route) => false);
-                          }
-                        } else if (mounted) {
-                          final err = ref.read(authControllerProvider).errorMessage;
-                          if (err != null && err.isNotEmpty) {
-                            messenger.showSnackBar(
-                              SnackBar(
-                                content: Text(err),
-                                backgroundColor: AppColors.warningRed,
-                              ),
-                            );
-                          }
-                        }
-                      },
+                      onPressed: authState.isLoading ? null : _signInWithGoogle,
                       child: Row(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
@@ -479,7 +525,9 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                           const SizedBox(width: 10),
                           Text(
                             'Đăng nhập bằng Google',
-                            style: AppTextStyles.bodyLarge(color: context.textPrimary).copyWith(
+                            style: AppTextStyles.bodyLarge(
+                                    color: context.textPrimary)
+                                .copyWith(
                               fontWeight: FontWeight.w600,
                               fontSize: 14,
                             ),
@@ -497,18 +545,24 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                 children: [
                   Text(
                     'Chưa có tài khoản? ',
-                    style: AppTextStyles.bodyMedium(color: AppColors.textSecondary),
+                    style: AppTextStyles.bodyMedium(
+                        color: AppColors.textSecondary),
                   ),
                   GestureDetector(
-                    onTap: () {
-                      Navigator.pushReplacement(
-                        context,
-                        MaterialPageRoute(builder: (_) => const SignUpScreen()),
-                      );
-                    },
+                    onTap: authState.isLoading
+                        ? null
+                        : () {
+                            Navigator.pushReplacement(
+                              context,
+                              MaterialPageRoute(
+                                  builder: (_) => const SignUpScreen()),
+                            );
+                          },
                     child: Text(
                       'Đăng ký ngay',
-                      style: AppTextStyles.bodyMedium(color: AppColors.primaryDark).copyWith(
+                      style:
+                          AppTextStyles.bodyMedium(color: AppColors.primaryDark)
+                              .copyWith(
                         fontWeight: FontWeight.bold,
                       ),
                     ),
@@ -520,5 +574,6 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
         ),
       ),
     );
+    return PopScope(canPop: !authState.isLoading, child: scaffold);
   }
 }

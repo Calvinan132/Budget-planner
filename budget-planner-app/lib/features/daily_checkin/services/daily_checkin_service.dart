@@ -1,3 +1,4 @@
+import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import '../../../core/constants/api_endpoints.dart';
 import '../../../core/constants/expense_categories.dart';
@@ -8,15 +9,29 @@ import '../../../core/utils/date_helper.dart';
 import '../../../models/daily_expense_model.dart';
 import '../../../models/budget_plan_model.dart';
 
+enum CheckInSaveResult { saved, queued, rejected }
+
 class DailyCheckInService {
   final DioClient _dioClient;
   final OfflineCacheService _cacheService = OfflineCacheService();
+  final int _financialGeneration = OfflineCacheService().financialChanges.value;
 
   DailyCheckInService(this._dioClient);
 
-  Future<DailyHomeData> getTodayData(BudgetPlanModel? plan, {DateTime? date}) async {
+  Future<DailyHomeData> getTodayData(BudgetPlanModel? plan,
+      {DateTime? date}) async {
     final targetDate = date ?? AppTimeService.current.now;
     final dateStr = targetDate.toIso8601String().substring(0, 10);
+    final isToday =
+        DateHelper.isSameDay(targetDate, AppTimeService.current.now);
+    if (isToday) {
+      final actions = await _cacheService.getPendingActions();
+      if (actions.any((action) =>
+          action['type'] == 'check_in' && action['date'] == dateStr)) {
+        final cached = await _cacheService.getCachedTodayData();
+        if (cached != null) return cached;
+      }
+    }
 
     try {
       final response = await _dioClient.dio.get(
@@ -30,14 +45,17 @@ class DailyCheckInService {
           ? DateTime.tryParse('${responseData['date']}') ?? targetDate
           : targetDate;
 
-      final expenses = (responseData['items'] as List<dynamic>? ?? const <dynamic>[])
-          .map((e) => DailyExpenseModel.fromJson(
-                Map<String, dynamic>.from(e as Map)..['date'] = responseData['date'],
-              ))
-          .toList();
+      final expenses =
+          (responseData['items'] as List<dynamic>? ?? const <dynamic>[])
+              .map((e) => DailyExpenseModel.fromJson(
+                    Map<String, dynamic>.from(e as Map)
+                      ..['date'] = responseData['date'],
+                  ))
+              .toList();
 
       // Khoản chi phát sinh cũng cần hiển thị trên home (hỗ trợ Sửa/Xóa).
-      for (final e in (responseData['unexpectedExpenses'] as List<dynamic>? ?? const <dynamic>[])) {
+      for (final e in (responseData['unexpectedExpenses'] as List<dynamic>? ??
+          const <dynamic>[])) {
         final m = Map<String, dynamic>.from(e as Map);
         final reason = (m['reason'] ?? 'Phát sinh') as String;
         expenses.add(DailyExpenseModel(
@@ -54,9 +72,10 @@ class DailyCheckInService {
       final piggySavings = plan?.savedAmount ?? 0.0;
       // Use initialBudget as the goal (how much user had available this month)
       // If not set, fall back to totalPlanned
-      final savingsGoal = (plan?.initialBudget != null && plan!.initialBudget > 0)
-          ? plan.initialBudget
-          : (plan?.totalPlanned ?? 0.0);
+      final savingsGoal =
+          (plan?.initialBudget != null && plan!.initialBudget > 0)
+              ? plan.initialBudget
+              : (plan?.totalPlanned ?? 0.0);
 
       final data = DailyHomeData(
         piggyBankSavings: piggySavings,
@@ -65,20 +84,19 @@ class DailyCheckInService {
       );
 
       // Chỉ cache dữ liệu hôm nay để dùng offline; ngày khác dựa trên mạng
-      final isToday = DateHelper.isSameDay(targetDate, AppTimeService.current.now);
       if (isToday) {
         await _cacheService.cacheTodayData(
           expenses: expenses,
           piggyBankSavings: piggySavings,
           savingsGoal: savingsGoal,
+          generation: _financialGeneration,
         );
-        // Tự động đồng bộ các hành động đang chờ khi kết nối lại (có guard chống trùng)
-        syncPendingActions();
       }
 
       return data;
     } catch (e) {
-      debugPrint('[DailyCheckInService] Network fetch failed, trying local offline cache: $e');
+      debugPrint(
+          '[DailyCheckInService] Network fetch failed, trying local offline cache: $e');
       final now = AppTimeService.current.now;
       final isToday = DateHelper.isSameDay(targetDate, now);
 
@@ -93,21 +111,25 @@ class DailyCheckInService {
       // 1. Try reading from offline cache (chỉ cho ngày hôm nay)
       final cachedData = await _cacheService.getCachedTodayData();
       if (cachedData != null) {
-        debugPrint('[DailyCheckInService] Loaded ${cachedData.expenses.length} expenses from offline cache');
+        debugPrint(
+            '[DailyCheckInService] Loaded ${cachedData.expenses.length} expenses from offline cache');
         return cachedData;
       }
 
       // 2. Offline generation fallback based on Master Plan
-      final List<DailyExpenseModel> localExpenses = (plan != null && plan.dailyRoutines.isNotEmpty)
-          ? plan.dailyRoutines.map((routine) => DailyExpenseModel(
-                id: 'daily_${routine.id}_${now.day}',
-                name: routine.name,
-                amount: routine.amount,
-                category: ExpenseCategory.detect(routine.name).id,
-                status: 'pending',
-                date: now,
-              )).toList()
-          : <DailyExpenseModel>[];
+      final List<DailyExpenseModel> localExpenses =
+          (plan != null && plan.dailyRoutines.isNotEmpty)
+              ? plan.dailyRoutines
+                  .map((routine) => DailyExpenseModel(
+                        id: 'daily_${routine.id}_${now.day}',
+                        name: routine.name,
+                        amount: routine.amount,
+                        category: ExpenseCategory.detect(routine.name).id,
+                        status: 'pending',
+                        date: now,
+                      ))
+                  .toList()
+              : <DailyExpenseModel>[];
 
       final fallbackData = DailyHomeData(
         piggyBankSavings: plan?.savedAmount ?? 0,
@@ -120,6 +142,7 @@ class DailyCheckInService {
           expenses: localExpenses,
           piggyBankSavings: fallbackData.piggyBankSavings,
           savingsGoal: fallbackData.savingsGoal,
+          generation: _financialGeneration,
         );
       }
 
@@ -127,24 +150,71 @@ class DailyCheckInService {
     }
   }
 
-  /// Cập nhật trạng thái check-in vào một ngày nhất định.
-  /// status: 'completed' | 'skipped' | 'pending' (cho phép hoàn tác chọn nhầm).
-  Future<bool> checkInExpense(DateTime date, String itemId, String status) async {
-    final dateStr = date.toIso8601String().substring(0, 10);
-    try {
-      await _dioClient.dio.patch(
-        ApiEndpoints.checkInExpense,
-        queryParameters: {'date': dateStr},
-        data: {
-          'itemId': itemId,
-          'status': status, // 'completed' | 'skipped' | 'pending'
-        },
-      );
-      return true;
-    } catch (e) {
-      debugPrint('[DailyCheckInService] Direct checkInExpense failed for $dateStr (offline mode): $e');
-      return false;
+  Future<CheckInSaveResult> checkInExpense(
+    DateTime date,
+    String itemId,
+    String status, {
+    double? actualAmount,
+    String? expectedStatus,
+  }) async {
+    if (_financialGeneration != _cacheService.financialChanges.value) {
+      return CheckInSaveResult.rejected;
     }
+    final action = <String, dynamic>{
+      'type': 'check_in',
+      'itemId': itemId,
+      'status': status,
+      'date': date.toIso8601String().substring(0, 10),
+      if (actualAmount != null) 'actualAmount': actualAmount,
+      if (expectedStatus != null) 'expectedStatus': expectedStatus,
+    };
+
+    await syncPendingActions();
+    if (_financialGeneration != _cacheService.financialChanges.value) {
+      return CheckInSaveResult.rejected;
+    }
+    final queued = await _cacheService.getPendingActions();
+    if (!queued.any((entry) =>
+        entry['type'] == 'check_in' &&
+        _checkInKey(entry) == _checkInKey(action))) {
+      try {
+        await _sendCheckIn(action);
+        return CheckInSaveResult.saved;
+      } on DioException catch (error) {
+        final statusCode = error.response?.statusCode;
+        if (statusCode != null &&
+            statusCode >= 400 &&
+            statusCode < 500 &&
+            statusCode != 408 &&
+            statusCode != 429) {
+          return CheckInSaveResult.rejected;
+        }
+      }
+    }
+
+    final persisted = await _cacheService.addPendingAction(
+      action,
+      generation: _financialGeneration,
+    );
+    return persisted ? CheckInSaveResult.queued : CheckInSaveResult.rejected;
+  }
+
+  (Object?, Object?) _checkInKey(Map<String, dynamic> action) =>
+      (action['date'], action['itemId']);
+
+  Future<Response<dynamic>> _sendCheckIn(Map<String, dynamic> action) {
+    return _dioClient.dio.patch(
+      ApiEndpoints.checkInExpense,
+      queryParameters: action['date'] != null ? {'date': action['date']} : null,
+      data: {
+        'itemId': action['itemId'],
+        'status': action['status'],
+        if (action['actualAmount'] != null)
+          'actualAmount': action['actualAmount'],
+        if (action['expectedStatus'] != null)
+          'expectedStatus': action['expectedStatus'],
+      },
+    );
   }
 
   Future<bool> addUnexpectedExpense(
@@ -156,7 +226,9 @@ class DailyCheckInService {
     try {
       await _dioClient.dio.post(
         ApiEndpoints.unexpectedExpense,
-        queryParameters: date != null ? {'date': date.toIso8601String().substring(0, 10)} : null,
+        queryParameters: date != null
+            ? {'date': date.toIso8601String().substring(0, 10)}
+            : null,
         data: {
           'amount': amount,
           'reason': reason,
@@ -165,7 +237,8 @@ class DailyCheckInService {
       );
       return true;
     } catch (e) {
-      debugPrint('[DailyCheckInService] Direct addUnexpectedExpense failed (offline mode): $e');
+      debugPrint(
+          '[DailyCheckInService] Direct addUnexpectedExpense failed (offline mode): $e');
       return false;
     }
   }
@@ -191,7 +264,8 @@ class DailyCheckInService {
       );
       return true;
     } catch (e) {
-      debugPrint('[DailyCheckInService] updateUnexpectedExpense failed (offline mode): $e');
+      debugPrint(
+          '[DailyCheckInService] updateUnexpectedExpense failed (offline mode): $e');
       return false;
     }
   }
@@ -206,49 +280,40 @@ class DailyCheckInService {
       );
       return true;
     } catch (e) {
-      debugPrint('[DailyCheckInService] deleteUnexpectedExpense failed (offline mode): $e');
+      debugPrint(
+          '[DailyCheckInService] deleteUnexpectedExpense failed (offline mode): $e');
       return false;
     }
   }
 
-  bool _isSyncingPending = false;
+  Future<void>? _pendingSync;
 
-  /// Sync all pending offline actions to backend
-  Future<void> syncPendingActions() async {
-    if (_isSyncingPending) return;
-    _isSyncingPending = true;
-    try {
-      await _syncPendingActionsInternal();
-    } finally {
-      _isSyncingPending = false;
-    }
+  Future<void> syncPendingActions() {
+    return _pendingSync ??= _syncPendingActionsInternal().whenComplete(() {
+      _pendingSync = null;
+    });
   }
 
   Future<void> _syncPendingActionsInternal() async {
     final actions = await _cacheService.getPendingActions();
     if (actions.isEmpty) return;
 
-    debugPrint('[DailyCheckInService] Syncing ${actions.length} offline actions to backend...');
-    final remainingActions = <Map<String, dynamic>>[];
-
+    final synced = <Map<String, dynamic>>[];
+    final blockedCheckIns = <(Object?, Object?)>{};
     for (final action in actions) {
+      if (_financialGeneration != _cacheService.financialChanges.value) return;
+      final checkIn = action['type'] == 'check_in';
+      if (checkIn && blockedCheckIns.contains(_checkInKey(action))) continue;
       bool success = false;
       try {
-        if (action['type'] == 'check_in') {
-          // Đính kèm date để hành động offline áp đúng cho ngày đã chọn (kể cả khi sync ở ngày khác).
-          final res = await _dioClient.dio.patch(
-            ApiEndpoints.checkInExpense,
-            queryParameters: action['date'] != null ? {'date': action['date']} : null,
-            data: {
-              'itemId': action['itemId'],
-              'status': action['status'],
-            },
-          );
+        if (checkIn) {
+          final res = await _sendCheckIn(action);
           success = res.statusCode == 200 || res.statusCode == 201;
         } else if (action['type'] == 'unexpected_expense') {
           final res = await _dioClient.dio.post(
             ApiEndpoints.unexpectedExpense,
-            queryParameters: action['date'] != null ? {'date': action['date']} : null,
+            queryParameters:
+                action['date'] != null ? {'date': action['date']} : null,
             data: {
               'amount': action['amount'],
               'reason': action['reason'],
@@ -259,7 +324,8 @@ class DailyCheckInService {
         } else if (action['type'] == 'update_unexpected') {
           final res = await _dioClient.dio.put(
             '${ApiEndpoints.unexpectedExpense}/${action['expenseId']}',
-            queryParameters: action['date'] != null ? {'date': action['date']} : null,
+            queryParameters:
+                action['date'] != null ? {'date': action['date']} : null,
             data: {
               'amount': action['amount'],
               'reason': action['reason'],
@@ -270,30 +336,30 @@ class DailyCheckInService {
         } else if (action['type'] == 'delete_unexpected') {
           final res = await _dioClient.dio.delete(
             '${ApiEndpoints.unexpectedExpense}/${action['expenseId']}',
-            queryParameters: action['date'] != null ? {'date': action['date']} : null,
+            queryParameters:
+                action['date'] != null ? {'date': action['date']} : null,
           );
           success = res.statusCode == 200 || res.statusCode == 201;
         }
       } catch (err) {
-        debugPrint('[DailyCheckInService] Sync action failed, keeping in queue: $err');
-        success = false;
+        final code = err is DioException ? err.response?.statusCode : null;
+        if (checkIn && action['expectedStatus'] == 'completed' && code == 409) {
+          // Another check-in changed the status first. Retrying would keep
+          // blocking later actions for this item.
+          synced.add(action);
+          continue;
+        }
+        debugPrint(
+            '[DailyCheckInService] Sync action failed, keeping in queue: $err');
       }
 
-      if (!success) {
-        remainingActions.add(action);
+      if (success) {
+        synced.add(action);
+      } else if (checkIn) {
+        blockedCheckIns.add(_checkInKey(action));
       }
     }
 
-    if (remainingActions.isEmpty) {
-      await _cacheService.clearPendingActions();
-      debugPrint('[DailyCheckInService] All offline actions synced successfully!');
-    } else {
-      // Update queue with remaining actions
-      await _cacheService.clearPendingActions();
-      for (final rem in remainingActions) {
-        await _cacheService.addPendingAction(rem);
-      }
-      debugPrint('[DailyCheckInService] ${remainingActions.length} actions remaining in offline queue.');
-    }
+    if (synced.isNotEmpty) await _cacheService.removeSyncedActions(synced);
   }
 }

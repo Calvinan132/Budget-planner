@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_text_styles.dart';
@@ -6,17 +7,21 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/services/app_time_service.dart';
 import '../../../core/utils/currency_formatter.dart';
 import '../../../core/utils/date_helper.dart';
+import '../../../models/daily_expense_model.dart';
+import '../../daily_checkin/services/daily_checkin_service.dart';
 import '../controllers/report_controller.dart';
 
 class HistoryTimelineScreen extends ConsumerStatefulWidget {
   const HistoryTimelineScreen({super.key});
 
   @override
-  ConsumerState<HistoryTimelineScreen> createState() => _HistoryTimelineScreenState();
+  ConsumerState<HistoryTimelineScreen> createState() =>
+      _HistoryTimelineScreenState();
 }
 
 class _HistoryTimelineScreenState extends ConsumerState<HistoryTimelineScreen> {
-  DateTime _selectedMonth = DateTime(AppTimeService.current.year, AppTimeService.current.month);
+  DateTime _selectedMonth =
+      DateTime(AppTimeService.current.year, AppTimeService.current.month);
 
   @override
   void initState() {
@@ -37,7 +42,7 @@ class _HistoryTimelineScreenState extends ConsumerState<HistoryTimelineScreen> {
       lastDate: now,
       initialDatePickerMode: DatePickerMode.year,
     );
-    if (picked != null) {
+    if (picked != null && mounted) {
       setState(() {
         _selectedMonth = DateTime(picked.year, picked.month);
       });
@@ -45,6 +50,23 @@ class _HistoryTimelineScreenState extends ConsumerState<HistoryTimelineScreen> {
           .read(historyTimelineControllerProvider.notifier)
           .loadHistory(_selectedMonth.month, _selectedMonth.year);
     }
+  }
+
+  Future<void> _editAmount(DailyExpenseModel expense) async {
+    final controller = ref.read(historyTimelineControllerProvider.notifier);
+    final result = await showDialog<CheckInSaveResult>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => _EditHistoryAmountDialog(
+        expense: expense,
+        onSave: (amount) => controller.editAmount(expense, amount),
+      ),
+    );
+    if (!mounted || result != CheckInSaveResult.queued) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+          content: Text('Đã lưu trên thiết bị. App sẽ đồng bộ khi có mạng.')),
+    );
   }
 
   Widget _buildMonthSelector() {
@@ -71,10 +93,12 @@ class _HistoryTimelineScreenState extends ConsumerState<HistoryTimelineScreen> {
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           IconButton(
-            icon: const Icon(Icons.chevron_left_rounded, color: AppColors.primaryDark),
+            icon: const Icon(Icons.chevron_left_rounded,
+                color: AppColors.primaryDark),
             onPressed: () {
               setState(() {
-                _selectedMonth = DateTime(_selectedMonth.year, _selectedMonth.month - 1);
+                _selectedMonth =
+                    DateTime(_selectedMonth.year, _selectedMonth.month - 1);
               });
               ref
                   .read(historyTimelineControllerProvider.notifier)
@@ -82,36 +106,48 @@ class _HistoryTimelineScreenState extends ConsumerState<HistoryTimelineScreen> {
             },
             tooltip: 'Tháng trước',
           ),
-          InkWell(
-            onTap: _pickMonth,
-            borderRadius: BorderRadius.circular(8),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-              child: Row(
-                children: [
-                  const Icon(Icons.calendar_today_rounded, size: 16, color: AppColors.primaryDark),
-                  const SizedBox(width: 8),
-                  Text(
-                    'Tháng ${_selectedMonth.month}/${_selectedMonth.year}',
-                    style: AppTextStyles.headingSmall(color: AppColors.primaryDark).copyWith(
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
+          Flexible(
+            child: InkWell(
+              onTap: _pickMonth,
+              borderRadius: BorderRadius.circular(8),
+              child: Padding(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(
+                      Icons.calendar_today_rounded,
+                      size: 16,
+                      color: AppColors.primaryDark,
                     ),
-                  ),
-                ],
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: Text(
+                        'Tháng ${_selectedMonth.month}/${_selectedMonth.year}',
+                        style: AppTextStyles.headingSmall(
+                                color: AppColors.primaryDark)
+                            .copyWith(
+                                fontSize: 16, fontWeight: FontWeight.bold),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
           IconButton(
             icon: Icon(
               Icons.chevron_right_rounded,
-              color: isCurrentMonth ? AppColors.textMuted : AppColors.primaryDark,
+              color:
+                  isCurrentMonth ? AppColors.textMuted : AppColors.primaryDark,
             ),
             onPressed: isCurrentMonth
                 ? null
                 : () {
                     setState(() {
-                      _selectedMonth = DateTime(_selectedMonth.year, _selectedMonth.month + 1);
+                      _selectedMonth = DateTime(
+                          _selectedMonth.year, _selectedMonth.month + 1);
                     });
                     ref
                         .read(historyTimelineControllerProvider.notifier)
@@ -138,7 +174,8 @@ class _HistoryTimelineScreenState extends ConsumerState<HistoryTimelineScreen> {
         ),
         title: Text(
           'Lịch sử chi tiêu',
-          style: AppTextStyles.headingMedium(color: context.textPrimary).copyWith(
+          style:
+              AppTextStyles.headingMedium(color: context.textPrimary).copyWith(
             fontSize: 18,
           ),
         ),
@@ -162,150 +199,367 @@ class _HistoryTimelineScreenState extends ConsumerState<HistoryTimelineScreen> {
                     .loadHistory(_selectedMonth.month, _selectedMonth.year);
               },
               child: historyState.isLoading
-                  ? const Center(child: CircularProgressIndicator(color: AppColors.primary))
+                  ? const Center(
+                      child:
+                          CircularProgressIndicator(color: AppColors.primary))
                   : historyState.errorMessage != null
                       ? ListView(
                           physics: const AlwaysScrollableScrollPhysics(),
                           padding: const EdgeInsets.all(24),
                           children: [
-                            SizedBox(height: MediaQuery.of(context).size.height * 0.2),
-                            const Icon(Icons.cloud_off_rounded, size: 42, color: AppColors.warningRed),
+                            SizedBox(
+                                height:
+                                    MediaQuery.of(context).size.height * 0.2),
+                            const Icon(Icons.cloud_off_rounded,
+                                size: 42, color: AppColors.warningRed),
                             const SizedBox(height: 12),
                             Text(
                               'Không thể tải lịch sử chi tiêu. Vui lòng thử lại.',
                               textAlign: TextAlign.center,
-                              style: AppTextStyles.bodyMedium(color: AppColors.textPrimary),
+                              style: AppTextStyles.bodyMedium(
+                                  color: AppColors.textPrimary),
                             ),
                             const SizedBox(height: 12),
                             Center(
                               child: TextButton.icon(
                                 onPressed: () => ref
-                                    .read(historyTimelineControllerProvider.notifier)
-                                    .loadHistory(_selectedMonth.month, _selectedMonth.year),
+                                    .read(historyTimelineControllerProvider
+                                        .notifier)
+                                    .loadHistory(_selectedMonth.month,
+                                        _selectedMonth.year),
                                 icon: const Icon(Icons.refresh_rounded),
                                 label: const Text('Thử lại'),
                               ),
                             ),
                           ],
                         )
-                  : historyList.isEmpty
-                      ? ListView(
-                          physics: const AlwaysScrollableScrollPhysics(),
-                          children: [
-                            SizedBox(height: MediaQuery.of(context).size.height * 0.25),
-                            Center(
-                              child: Text(
-                                'Chưa có dữ liệu lịch sử cho Tháng ${_selectedMonth.month}/${_selectedMonth.year}.',
-                                style: AppTextStyles.bodyMedium(color: AppColors.textSecondary),
-                              ),
-                            ),
-                          ],
-                        )
-                      : ListView.builder(
-                          physics: const AlwaysScrollableScrollPhysics(),
-                          padding: const EdgeInsets.all(20),
-                          itemCount: historyList.length,
-              itemBuilder: (context, index) {
-                final item = historyList[index];
-                final cat = item.categoryInfo;
-
-                return Padding(
-                  padding: const EdgeInsets.only(bottom: 12.0),
-                  child: Container(
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      color: context.cardBg,
-                      borderRadius: BorderRadius.circular(18),
-                      border: Border.all(color: context.borderCol, width: 0.8),
-                    ),
-                    child: Row(
-                      children: [
-                        // Status Badge with Category Color
-                        Container(
-                          width: 40,
-                          height: 40,
-                          decoration: BoxDecoration(
-                            color: item.isUnexpected
-                                ? const Color(0xFFFFEDD5)
-                                : (item.isSkipped ? const Color(0xFFF3F4F6) : cat.backgroundColor),
-                            shape: BoxShape.circle,
-                          ),
-                          child: Icon(
-                            item.isUnexpected ? Icons.add_circle_outline_rounded : cat.icon,
-                            color: item.isUnexpected
-                                ? AppColors.orangeTag
-                                : (item.isSkipped ? AppColors.textMuted : cat.color),
-                            size: 20,
-                          ),
-                        ),
-                        const SizedBox(width: 14),
-
-                        // Info
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                item.name,
-                                style: AppTextStyles.bodyLarge(color: context.textPrimary).copyWith(
-                                  fontWeight: FontWeight.bold,
-                                  decoration: item.isSkipped ? TextDecoration.lineThrough : null,
+                      : historyList.isEmpty
+                          ? ListView(
+                              physics: const AlwaysScrollableScrollPhysics(),
+                              children: [
+                                SizedBox(
+                                    height: MediaQuery.of(context).size.height *
+                                        0.25),
+                                Center(
+                                  child: Text(
+                                    'Chưa có dữ liệu lịch sử cho Tháng ${_selectedMonth.month}/${_selectedMonth.year}.',
+                                    style: AppTextStyles.bodyMedium(
+                                        color: AppColors.textSecondary),
+                                  ),
                                 ),
-                              ),
-                              const SizedBox(height: 3),
-                              Row(
-                                children: [
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
-                                    decoration: BoxDecoration(
-                                      color: cat.backgroundColor,
-                                      borderRadius: BorderRadius.circular(6),
-                                    ),
-                                    child: Text(
-                                      cat.name,
-                                      style: TextStyle(
-                                        fontSize: 10,
-                                        fontWeight: FontWeight.bold,
-                                        color: cat.color,
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 6),
-                                  Flexible(
-                                    child: Text(
-                                      '${DateHelper.formatShortDay(item.date)} • ${item.isUnexpected ? "Phát sinh" : (item.isSkipped ? "Đã bỏ qua" : (item.isCompleted ? "Đã tiêu" : "Chưa check-in"))}',
-                                      overflow: TextOverflow.ellipsis,
-                                      style: AppTextStyles.bodyMedium(color: AppColors.textSecondary).copyWith(
-                                        fontSize: 11.5,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ],
-                          ),
-                        ),
-
-                        // Amount
-                        Text(
-                          CurrencyFormatter.formatVND(item.amount),
-                          style: AppTextStyles.bodyLarge(
-                            color: item.isSkipped ? AppColors.textMuted : context.textPrimary,
-                          ).copyWith(
-                            fontWeight: FontWeight.bold,
-                            decoration: item.isSkipped ? TextDecoration.lineThrough : null,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                );
-              },
+                              ],
+                            )
+                          : _HistoryByDay(
+                              expenses: historyList,
+                              onEditAmount: _editAmount,
+                            ),
             ),
           ),
-        ),
-      ],
-    ),
-  );
+        ],
+      ),
+    );
+  }
 }
+
+class _HistoryByDay extends StatelessWidget {
+  const _HistoryByDay({required this.expenses, required this.onEditAmount});
+
+  final List<DailyExpenseModel> expenses;
+  final ValueChanged<DailyExpenseModel> onEditAmount;
+
+  @override
+  Widget build(BuildContext context) {
+    final expensesByDay = <DateTime, List<DailyExpenseModel>>{};
+    for (final expense in expenses) {
+      final day = DateUtils.dateOnly(expense.date);
+      (expensesByDay[day] ??= []).add(expense);
+    }
+    final days = expensesByDay.entries.toList()
+      ..sort((a, b) => b.key.compareTo(a.key));
+
+    return ListView.builder(
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: const EdgeInsets.all(20),
+      itemCount: days.length,
+      itemBuilder: (context, index) {
+        final day = days[index];
+        final actualTotal = day.value
+            .fold<double>(0, (total, item) => total + item.spentAmount);
+
+        return Padding(
+          key: ValueKey(day.key),
+          padding: EdgeInsets.only(bottom: index == days.length - 1 ? 0 : 20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        DateHelper.formatShortDay(day.key),
+                        style: AppTextStyles.headingSmall(
+                            color: context.textPrimary),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Flexible(
+                      child: Text(
+                        'Thực chi ${CurrencyFormatter.formatVND(actualTotal)}',
+                        textAlign: TextAlign.end,
+                        style:
+                            AppTextStyles.bodyMedium(color: context.textPrimary)
+                                .copyWith(fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              for (final expense in day.value)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: _HistoryExpenseTile(
+                    expense: expense,
+                    onEditAmount: expense.isCompleted &&
+                            !expense.isUnexpected &&
+                            expense.id.isNotEmpty
+                        ? () => onEditAmount(expense)
+                        : null,
+                  ),
+                ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _HistoryExpenseTile extends StatelessWidget {
+  const _HistoryExpenseTile({required this.expense, this.onEditAmount});
+
+  final DailyExpenseModel expense;
+  final VoidCallback? onEditAmount;
+
+  @override
+  Widget build(BuildContext context) {
+    final category = expense.categoryInfo;
+    final skipped = expense.isSkipped;
+    final unexpected = expense.isUnexpected;
+    final strikeThrough = skipped ? TextDecoration.lineThrough : null;
+    final status = skipped
+        ? 'Đã bỏ qua'
+        : unexpected
+            ? 'Phát sinh'
+            : expense.isCompleted
+                ? 'Đã tiêu'
+                : 'Chưa check-in';
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: context.cardBg,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: context.borderCol, width: 0.8),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 40,
+            height: 40,
+            decoration: BoxDecoration(
+              color: unexpected
+                  ? const Color(0xFFFFEDD5)
+                  : (skipped
+                      ? const Color(0xFFF3F4F6)
+                      : category.backgroundColor),
+              shape: BoxShape.circle,
+            ),
+            child: Icon(
+              unexpected ? Icons.add_circle_outline_rounded : category.icon,
+              color: unexpected
+                  ? AppColors.orangeTag
+                  : (skipped ? AppColors.textMuted : category.color),
+              size: 20,
+            ),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  expense.name,
+                  style: AppTextStyles.bodyLarge(color: context.textPrimary)
+                      .copyWith(
+                    fontWeight: FontWeight.bold,
+                    decoration: strikeThrough,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 3,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 6, vertical: 1.5),
+                      decoration: BoxDecoration(
+                        color: category.backgroundColor,
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text(
+                        category.name,
+                        style: TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.bold,
+                          color: category.color,
+                        ),
+                      ),
+                    ),
+                    Text(
+                      status,
+                      style: AppTextStyles.bodyMedium(
+                              color: AppColors.textSecondary)
+                          .copyWith(fontSize: 11.5),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          Text(
+            CurrencyFormatter.formatVND(expense.displayAmount),
+            style: AppTextStyles.bodyLarge(
+              color: skipped ? AppColors.textMuted : context.textPrimary,
+            ).copyWith(
+              fontWeight: FontWeight.bold,
+              decoration: strikeThrough,
+            ),
+          ),
+          if (onEditAmount != null)
+            IconButton(
+              tooltip: 'Sửa số tiền',
+              icon:
+                  Icon(Icons.edit_outlined, size: 18, color: context.brandText),
+              onPressed: onEditAmount,
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _EditHistoryAmountDialog extends StatefulWidget {
+  const _EditHistoryAmountDialog({required this.expense, required this.onSave});
+
+  final DailyExpenseModel expense;
+  final Future<CheckInSaveResult> Function(double) onSave;
+
+  @override
+  State<_EditHistoryAmountDialog> createState() =>
+      _EditHistoryAmountDialogState();
+}
+
+class _EditHistoryAmountDialogState extends State<_EditHistoryAmountDialog> {
+  late final TextEditingController _amount;
+  bool _saving = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    final initial = widget.expense.displayAmount.toStringAsFixed(0);
+    _amount = TextEditingController(text: initial)
+      ..selection = TextSelection(baseOffset: 0, extentOffset: initial.length);
+  }
+
+  @override
+  void dispose() {
+    _amount.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    if (_saving) return;
+    final original = widget.expense.displayAmount;
+    final amount = _amount.text == original.toStringAsFixed(0)
+        ? original
+        : double.tryParse(_amount.text);
+    if (amount == null || !amount.isFinite || amount < 0) {
+      setState(() => _error = 'Nhập số tiền hợp lệ.');
+      return;
+    }
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+
+    try {
+      final result = await widget.onSave(amount);
+      if (!mounted) return;
+      if (result != CheckInSaveResult.rejected) {
+        Navigator.pop(context, result);
+        return;
+      }
+    } catch (_) {
+      if (!mounted) return;
+    }
+    setState(() {
+      _saving = false;
+      _error =
+          'Chưa lưu được số tiền. Hãy tải lại lịch sử nếu khoản chi đã thay đổi.';
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return PopScope(
+      canPop: !_saving,
+      child: AlertDialog(
+        scrollable: true,
+        title: const Text('Sửa số tiền'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+                '${widget.expense.name} · ${DateHelper.formatDayMonth(widget.expense.date)}'),
+            const SizedBox(height: 16),
+            TextField(
+              controller: _amount,
+              enabled: !_saving,
+              autofocus: true,
+              keyboardType: TextInputType.number,
+              textInputAction: TextInputAction.done,
+              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+              onSubmitted: (_) => _save(),
+              onChanged: (_) {
+                if (_error != null) setState(() => _error = null);
+              },
+              decoration: InputDecoration(
+                labelText: 'Số tiền thực chi',
+                suffixText: 'đ',
+                errorText: _error,
+                errorMaxLines: 3,
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: _saving ? null : () => Navigator.pop(context),
+            child: const Text('Hủy'),
+          ),
+          FilledButton(
+            onPressed: _saving ? null : _save,
+            child: Text(_saving ? 'Đang lưu…' : 'Lưu'),
+          ),
+        ],
+      ),
+    );
+  }
 }

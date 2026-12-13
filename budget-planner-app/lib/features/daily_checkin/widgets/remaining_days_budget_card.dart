@@ -37,13 +37,21 @@ class RemainingDaysBudgetCard extends StatelessWidget {
     final bool isExceeded = actualSpent > spendableBudget && spendableBudget > 0;
     final bool isTight = !isExceeded && (adjustedDaily < originalDaily * 0.85);
 
-    final Color badgeBg = isExceeded
-        ? const Color(0xFFFEE2E2)
-        : (isTight ? const Color(0xFFFEF3C7) : const Color(0xFFDCFCE7));
+    final Color badgeBg = context.isDark
+        ? (isExceeded
+            ? AppColors.warningRed.withValues(alpha: 0.2)
+            : (isTight
+                ? AppColors.orangeTag.withValues(alpha: 0.2)
+                : AppColors.primary.withValues(alpha: 0.2)))
+        : (isExceeded
+            ? const Color(0xFFFEE2E2)
+            : (isTight ? const Color(0xFFFEF3C7) : const Color(0xFFDCFCE7)));
 
     final Color badgeText = isExceeded
         ? AppColors.warningRed
-        : (isTight ? const Color(0xFFB45309) : AppColors.primaryDark);
+        : (isTight
+            ? (context.isDark ? const Color(0xFFFBBF24) : const Color(0xFFB45309))
+            : context.brandText);
 
     final String badgeLabel = isExceeded
         ? '⚠️ Bội chi'

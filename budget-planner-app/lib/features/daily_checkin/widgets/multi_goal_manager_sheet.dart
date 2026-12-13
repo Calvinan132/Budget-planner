@@ -90,16 +90,43 @@ class MultiGoalManagerSheet extends ConsumerWidget {
             ),
             const SizedBox(height: 16),
 
-            // List of Goals
+            // List of Goals or Empty State
             Expanded(
-              child: ListView.builder(
-                shrinkWrap: true,
-                itemCount: goalsState.goals.length,
-                itemBuilder: (context, index) {
-                  final goal = goalsState.goals[index];
-                  return _buildGoalCard(context, goal, goalsNotifier);
-                },
-              ),
+              child: goalsState.goals.isEmpty
+                  ? Center(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.savings_outlined,
+                              size: 48,
+                              color: context.textSecondary.withValues(alpha: 0.6),
+                            ),
+                            const SizedBox(height: 12),
+                            Text(
+                              'Chưa có hũ mục tiêu nào',
+                              style: AppTextStyles.headingSmall(color: context.textPrimary),
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              'Bấm nút bên dưới để tạo mục tiêu tiết kiệm đầu tiên của bạn.',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(fontSize: 13, color: context.textSecondary),
+                            ),
+                          ],
+                        ),
+                      ),
+                    )
+                  : ListView.builder(
+                      shrinkWrap: true,
+                      itemCount: goalsState.goals.length,
+                      itemBuilder: (context, index) {
+                        final goal = goalsState.goals[index];
+                        return _buildGoalCard(context, goal, goalsNotifier);
+                      },
+                    ),
             ),
 
             const SizedBox(height: 12),
@@ -267,55 +294,100 @@ class MultiGoalManagerSheet extends ConsumerWidget {
     final titleController = TextEditingController();
     final amountController = TextEditingController();
 
+    const presetOptions = <(IconData, Color)>[
+      (Icons.savings_rounded, Color(0xFF059669)),
+      (Icons.flight_takeoff_rounded, Color(0xFF0284C7)),
+      (Icons.shield_rounded, Color(0xFF10B981)),
+      (Icons.devices_rounded, Color(0xFF7C3AED)),
+      (Icons.home_rounded, Color(0xFFD97706)),
+      (Icons.directions_car_rounded, Color(0xFFDB2777)),
+      (Icons.school_rounded, Color(0xFF2563EB)),
+    ];
+    int selectedPreset = 0;
+
     showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: const Text('Thêm mục tiêu tiết kiệm'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: titleController,
-              decoration: const InputDecoration(
-                labelText: 'Tên mục tiêu',
-                hintText: 'VD: Mua xe máy, Học chứng chỉ...',
-              ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          title: const Text('Thêm mục tiêu tiết kiệm'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                TextField(
+                  controller: titleController,
+                  decoration: const InputDecoration(
+                    labelText: 'Tên mục tiêu',
+                    hintText: 'VD: Mua xe máy, Du lịch, Quỹ khẩn cấp...',
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: amountController,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(
+                    labelText: 'Số tiền mục tiêu (đ)',
+                    hintText: 'VD: 5000000',
+                  ),
+                ),
+                const SizedBox(height: 14),
+                const Text(
+                  'Chọn biểu tượng:',
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.textSecondary),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: List.generate(presetOptions.length, (i) {
+                    final (icon, color) = presetOptions[i];
+                    final isSelected = i == selectedPreset;
+                    return InkWell(
+                      onTap: () => setDialogState(() => selectedPreset = i),
+                      borderRadius: BorderRadius.circular(20),
+                      child: Container(
+                        width: 38,
+                        height: 38,
+                        decoration: BoxDecoration(
+                          color: isSelected ? color : color.withValues(alpha: 0.12),
+                          shape: BoxShape.circle,
+                          border: isSelected ? Border.all(color: color, width: 2) : null,
+                        ),
+                        child: Icon(icon, size: 18, color: isSelected ? Colors.white : color),
+                      ),
+                    );
+                  }),
+                ),
+              ],
             ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: amountController,
-              keyboardType: TextInputType.number,
-              decoration: const InputDecoration(
-                labelText: 'Số tiền mục tiêu (đ)',
-                hintText: 'VD: 5000000',
-              ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Hủy'),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(backgroundColor: AppColors.primaryDark),
+              onPressed: () {
+                final title = titleController.text.trim();
+                final amount = double.tryParse(amountController.text.replaceAll('.', '').replaceAll(',', '')) ?? 0;
+                if (title.isNotEmpty && amount > 0) {
+                  final (icon, color) = presetOptions[selectedPreset];
+                  notifier.addNewGoal(
+                    title: title,
+                    targetAmount: amount,
+                    icon: icon,
+                    color: color,
+                  );
+                  Navigator.pop(ctx);
+                }
+              },
+              child: const Text('Thêm hũ', style: TextStyle(color: Colors.white)),
             ),
           ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Hủy'),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: AppColors.primaryDark),
-            onPressed: () {
-              final title = titleController.text.trim();
-              final amount = double.tryParse(amountController.text.replaceAll('.', '').replaceAll(',', '')) ?? 0;
-              if (title.isNotEmpty && amount > 0) {
-                notifier.addNewGoal(
-                  title: title,
-                  targetAmount: amount,
-                  icon: Icons.flag_rounded,
-                  color: const Color(0xFF0284C7),
-                );
-                Navigator.pop(ctx);
-              }
-            },
-            child: const Text('Thêm hũ', style: TextStyle(color: Colors.white)),
-          ),
-        ],
       ),
     ).whenComplete(() {
       titleController.dispose();

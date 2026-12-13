@@ -44,9 +44,9 @@ void main() {
     expect(ExpenseCategory.detect('Tiền điện tháng 12'), ExpenseCategory.bills);
   });
 
-  test('SavingsGoalModel defaultGoals start at 0 and fromJson resolves const icons', () {
+  test('SavingsGoalModel defaultGoals start blank and fromJson resolves const icons', () {
     final defaults = SavingsGoalModel.defaultGoals();
-    expect(defaults.every((g) => g.savedAmount == 0), isTrue);
+    expect(defaults, isEmpty);
 
     final parsed = SavingsGoalModel.fromJson({
       'id': 'g1',

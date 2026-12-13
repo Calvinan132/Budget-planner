@@ -10,6 +10,7 @@ import '../../../core/theme/theme_provider.dart';
 import '../../../core/widgets/app_drawer.dart';
 import '../../../core/widgets/user_avatar.dart';
 import '../../auth/controllers/auth_controller.dart';
+import '../../auth/screens/username_settings_dialog.dart';
 import '../../budget_setup/controllers/budget_plan_controller.dart';
 import '../../daily_checkin/controllers/daily_checkin_controller.dart';
 import '../../daily_checkin/controllers/savings_goals_controller.dart';
@@ -110,6 +111,7 @@ class ProfileScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final authState = ref.watch(authControllerProvider);
     final user = authState.user;
+    final supportsUsername = ref.watch(authServiceProvider).supportsUsername;
 
     final currentTheme = ref.watch(themeModeProvider);
     final themeLabel = currentTheme == ThemeMode.light
@@ -191,6 +193,19 @@ class ProfileScreen extends ConsumerWidget {
               context,
               title: 'Tùy chỉnh',
               children: [
+                if (supportsUsername) ...[
+                  _buildListTile(
+                    context,
+                    icon: Icons.alternate_email,
+                    title: 'Tên đăng nhập',
+                    subtitle: 'Xem hoặc thiết lập tên đăng nhập',
+                    onTap: () => showDialog<void>(
+                      context: context,
+                      builder: (_) => const UsernameSettingsDialog(),
+                    ),
+                  ),
+                  _buildDivider(context),
+                ],
                 _buildListTile(
                   context,
                   icon: Icons.notifications_outlined,
@@ -233,6 +248,32 @@ class ProfileScreen extends ConsumerWidget {
               ],
             ),
             const SizedBox(height: 32),
+
+            if (user != null) ...[
+              _buildSection(
+                context,
+                title: 'Dữ liệu tài khoản',
+                children: [
+                  _buildListTile(
+                    context,
+                    icon: Icons.restart_alt_rounded,
+                    title: 'Đặt lại dữ liệu tài chính',
+                    subtitle: 'Xóa các khoản đã ghi và thiết lập lại ngân sách',
+                    onTap: () {
+                      final auth = ref.read(authServiceProvider);
+                      showDialog<void>(
+                        context: context,
+                        barrierDismissible: false,
+                        builder: (_) => _ResetFinancialDataDialog(
+                          onReset: () => auth.resetFinancialData(user.uid),
+                        ),
+                      );
+                    },
+                  ),
+                ],
+              ),
+              const SizedBox(height: 24),
+            ],
 
             // Sign Out Button
             SizedBox(
@@ -607,6 +648,86 @@ class ProfileScreen extends ConsumerWidget {
             ),
             onPressed: () => Navigator.pop(ctx),
             child: const Text('Đóng'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ResetFinancialDataDialog extends StatefulWidget {
+  const _ResetFinancialDataDialog({required this.onReset});
+
+  final Future<void> Function() onReset;
+
+  @override
+  State<_ResetFinancialDataDialog> createState() =>
+      _ResetFinancialDataDialogState();
+}
+
+class _ResetFinancialDataDialogState extends State<_ResetFinancialDataDialog> {
+  bool _resetting = false;
+  String? _error;
+
+  Future<void> _reset() async {
+    if (_resetting) return;
+    setState(() {
+      _resetting = true;
+      _error = null;
+    });
+    try {
+      await widget.onReset();
+      if (mounted) Navigator.pop(context);
+    } catch (error) {
+      if (!mounted) return;
+      final message = error.toString();
+      setState(() {
+        _error = message.startsWith('Exception: ')
+            ? message.substring('Exception: '.length)
+            : 'Chưa thể đặt lại dữ liệu. Vui lòng thử lại.';
+        _resetting = false;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return PopScope(
+      canPop: !_resetting,
+      child: AlertDialog(
+        scrollable: true,
+        title: const Text('Đặt lại dữ liệu tài chính?'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'App sẽ xóa toàn bộ kế hoạch ngân sách, lịch sử chi tiêu, '
+              'số dư Heo đất, mục tiêu tiết kiệm và các khoản chờ đồng bộ. '
+              'Sau đó bạn có thể thiết lập ngân sách mới với tài khoản này.',
+            ),
+            const SizedBox(height: 12),
+            Text('Dữ liệu đã xóa không thể khôi phục.',
+                style: TextStyle(color: colors.error)),
+            if (_error != null) ...[
+              const SizedBox(height: 12),
+              Text(_error!, style: TextStyle(color: colors.error)),
+            ],
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: _resetting ? null : () => Navigator.pop(context),
+            child: const Text('Hủy'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: colors.error,
+              foregroundColor: colors.onError,
+            ),
+            onPressed: _resetting ? null : _reset,
+            child: Text(_resetting ? 'Đang đặt lại…' : 'Xóa và đặt lại'),
           ),
         ],
       ),

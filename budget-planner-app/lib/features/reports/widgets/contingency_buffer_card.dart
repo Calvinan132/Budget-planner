@@ -85,7 +85,11 @@ class ContingencyBufferCard extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                 decoration: BoxDecoration(
-                  color: isBufferExceeded ? const Color(0xFFFEE2E2) : const Color(0xFFF1F5F9),
+                  color: context.isDark
+                      ? (isBufferExceeded
+                          ? AppColors.warningRed.withValues(alpha: 0.2)
+                          : context.inputBg)
+                      : (isBufferExceeded ? const Color(0xFFFEE2E2) : const Color(0xFFF1F5F9)),
                   borderRadius: BorderRadius.circular(10),
                 ),
                 child: Text(

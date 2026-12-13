@@ -114,8 +114,11 @@ class _DailyHomeScreenState extends ConsumerState<DailyHomeScreen> {
     final user = ref.watch(authControllerProvider).user;
     final appTime = ref.watch(appTimeProvider);
     final pendingExpenses = homeState.expenses.where((e) => e.status == 'pending').toList();
+    final checkedInExpenses =
+        homeState.expenses.where((e) => e.status != 'pending' && !e.isUnexpected).toList();
     final unexpectedExpenses = homeState.expenses.where((e) => e.isUnexpected).toList();
-    final doneCount = homeState.expenses.where((e) => e.status != 'pending' && !e.isUnexpected).length;
+    final doneCount = checkedInExpenses.length;
+    final isTodaySelected = DateHelper.isSameDay(homeState.selectedDate, appTime.now);
 
     return Scaffold(
       key: _scaffoldKey,
@@ -127,7 +130,7 @@ class _DailyHomeScreenState extends ConsumerState<DailyHomeScreen> {
           onPressed: () => _scaffoldKey.currentState?.openDrawer(),
         ),
         title: Text(
-          'Financial Serenity',
+          'Budget Planner',
           style: AppTextStyles.headingMedium(color: context.brandText).copyWith(
             fontSize: 18,
           ),
@@ -187,12 +190,25 @@ class _DailyHomeScreenState extends ConsumerState<DailyHomeScreen> {
                     // Bộ chọn ngày xem lịch sử chi tiêu
                     DailyCheckInHeader(
                       selectedDate: homeState.selectedDate,
+                      canGoNext: !isTodaySelected,
+                      onPreviousDay: () {
+                        final prev = homeState.selectedDate.subtract(const Duration(days: 1));
+                        ref.read(dailyCheckInControllerProvider.notifier).setSelectedDate(prev);
+                      },
+                      onNextDay: () {
+                        final next = homeState.selectedDate.add(const Duration(days: 1));
+                        if (!next.isAfter(appTime.now)) {
+                          ref.read(dailyCheckInControllerProvider.notifier).setSelectedDate(next);
+                        }
+                      },
                       onSelectDate: () async {
                         final picked = await showDatePicker(
                           context: context,
-                          initialDate: homeState.selectedDate,
+                          initialDate: homeState.selectedDate.isAfter(appTime.now)
+                              ? appTime.now
+                              : homeState.selectedDate,
                           firstDate: DateTime(2020),
-                          lastDate: DateTime(2030),
+                          lastDate: appTime.now,
                         );
                         if (picked != null && context.mounted) {
                           await ref
@@ -327,7 +343,9 @@ class _DailyHomeScreenState extends ConsumerState<DailyHomeScreen> {
                             ),
                             const SizedBox(height: 8),
                             Text(
-                              'Bạn đã hoàn thành tất cả chi tiêu hôm nay',
+                              isTodaySelected
+                                  ? 'Bạn đã hoàn thành tất cả chi tiêu hôm nay'
+                                  : 'Bạn đã hoàn thành tất cả chi tiêu ngày ${DateHelper.formatShortDay(homeState.selectedDate)}',
                               textAlign: TextAlign.center,
                               style: AppTextStyles.bodyLarge(color: context.textPrimary).copyWith(
                                 fontWeight: FontWeight.w600,
@@ -409,37 +427,74 @@ class _DailyHomeScreenState extends ConsumerState<DailyHomeScreen> {
                           return ExpandableExpenseCard(
                             key: ValueKey(expense.id),
                             expense: expense,
-                            onStatusChange: (status) async {
+                            onStatusChange: (status, actualAmount) async {
                               final success = await ref
                                   .read(dailyCheckInControllerProvider.notifier)
                                   .processCheckIn(
                                       date: homeState.selectedDate,
                                       itemId: expense.id,
-                                      status: status);
+                                      status: status,
+                                      actualAmount: actualAmount);
                               
-                              if (success && status == 'skipped' && context.mounted) {
-                                final activeGoal = ref.read(savingsGoalsControllerProvider).activeGoal;
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(
-                                    content: Row(
-                                      children: [
-                                        const Icon(Icons.savings_rounded, color: Colors.white, size: 18),
-                                        const SizedBox(width: 8),
-                                        Expanded(
-                                          child: Text(
-                                            'Đã rót +${CurrencyFormatter.formatVND(expense.amount)} vào ${activeGoal?.title ?? "Heo đất"} 🎉',
-                                            style: const TextStyle(fontWeight: FontWeight.w600),
+                              if (!mounted) return;
+                              final messenger = ScaffoldMessenger.of(this.context);
+                              if (success) {
+                                messenger.hideCurrentSnackBar();
+                                if (status == 'skipped') {
+                                  final activeGoal = ref.read(savingsGoalsControllerProvider).activeGoal;
+                                  messenger.showSnackBar(
+                                    SnackBar(
+                                      content: Row(
+                                        children: [
+                                          const Icon(Icons.savings_rounded, color: Colors.white, size: 18),
+                                          const SizedBox(width: 8),
+                                          Expanded(
+                                            child: Text(
+                                              'Đã rót +${CurrencyFormatter.formatVND(expense.amount)} vào ${activeGoal?.title ?? "Heo đất"} 🎉',
+                                              style: const TextStyle(fontWeight: FontWeight.w600),
+                                            ),
                                           ),
-                                        ),
-                                      ],
+                                        ],
+                                      ),
+                                      backgroundColor: AppColors.primaryDark,
+                                      behavior: SnackBarBehavior.floating,
+                                      duration: const Duration(seconds: 4),
+                                      action: SnackBarAction(
+                                        label: 'Hoàn tác',
+                                        textColor: Colors.white,
+                                        onPressed: () {
+                                          ref.read(dailyCheckInControllerProvider.notifier).processCheckIn(
+                                                date: homeState.selectedDate,
+                                                itemId: expense.id,
+                                                status: 'pending',
+                                              );
+                                        },
+                                      ),
                                     ),
-                                    backgroundColor: AppColors.primaryDark,
-                                    behavior: SnackBarBehavior.floating,
-                                    duration: const Duration(milliseconds: 2200),
-                                  ),
-                                );
-                              } else if (!success && context.mounted) {
-                                ScaffoldMessenger.of(context).showSnackBar(
+                                  );
+                                } else if (status == 'completed') {
+                                  messenger.showSnackBar(
+                                    SnackBar(
+                                      content: Text(
+                                        'Đã ghi ${expense.name}: ${CurrencyFormatter.formatVND(actualAmount ?? expense.amount)}',
+                                      ),
+                                      behavior: SnackBarBehavior.floating,
+                                      duration: const Duration(seconds: 4),
+                                      action: SnackBarAction(
+                                        label: 'Hoàn tác',
+                                        onPressed: () {
+                                          ref.read(dailyCheckInControllerProvider.notifier).processCheckIn(
+                                                date: homeState.selectedDate,
+                                                itemId: expense.id,
+                                                status: 'pending',
+                                              );
+                                        },
+                                      ),
+                                    ),
+                                  );
+                                }
+                              } else {
+                                messenger.showSnackBar(
                                   const SnackBar(
                                     content: Text('Lỗi: Không thể lưu thay đổi, hệ thống đã hoàn tác.'),
                                     backgroundColor: AppColors.warningRed,
@@ -495,6 +550,81 @@ class _DailyHomeScreenState extends ConsumerState<DailyHomeScreen> {
                         },
                       ),
 
+                    if (checkedInExpenses.isNotEmpty) ...[
+                      const SizedBox(height: 16),
+                      Container(
+                        decoration: BoxDecoration(
+                          color: context.cardBg,
+                          borderRadius: BorderRadius.circular(18),
+                          border: Border.all(color: context.borderCol, width: 0.8),
+                        ),
+                        child: Theme(
+                          data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+                          child: ExpansionTile(
+                            tilePadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+                            childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                            leading: Icon(Icons.check_circle_outline_rounded, color: context.brandText, size: 20),
+                            title: Text(
+                              'Đã check-in (${checkedInExpenses.length} khoản)',
+                              style: AppTextStyles.bodyLarge(color: context.textPrimary).copyWith(
+                                fontWeight: FontWeight.w700,
+                                fontSize: 14,
+                              ),
+                            ),
+                            children: checkedInExpenses.map((item) {
+                              final isSkipped = item.status == 'skipped';
+                              return Padding(
+                                padding: const EdgeInsets.only(top: 6),
+                                child: Row(
+                                  children: [
+                                    Icon(
+                                      isSkipped ? Icons.savings_rounded : Icons.check_circle_rounded,
+                                      size: 16,
+                                      color: isSkipped ? context.brandText : AppColors.textSecondary,
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Text(
+                                        '${item.name} • ${CurrencyFormatter.formatVND(item.displayAmount)}',
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 13,
+                                          color: context.textPrimary,
+                                          decoration: isSkipped ? TextDecoration.lineThrough : null,
+                                        ),
+                                      ),
+                                    ),
+                                    TextButton(
+                                      style: TextButton.styleFrom(
+                                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                        minimumSize: Size.zero,
+                                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                      ),
+                                      onPressed: () {
+                                        ref.read(dailyCheckInControllerProvider.notifier).processCheckIn(
+                                              date: homeState.selectedDate,
+                                              itemId: item.id,
+                                              status: 'pending',
+                                            );
+                                      },
+                                      child: Text(
+                                        'Hoàn tác',
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w600,
+                                          color: context.brandText,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              );
+                            }).toList(),
+                          ),
+                        ),
+                      ),
+                    ],
+
                     if (unexpectedExpenses.isNotEmpty) ...[
                       const SizedBox(height: 20),
                       Row(
@@ -523,7 +653,7 @@ class _DailyHomeScreenState extends ConsumerState<DailyHomeScreen> {
                           return ExpandableExpenseCard(
                             key: ValueKey('unexpected_${expense.id}'),
                             expense: expense,
-                            onStatusChange: (_) {},
+                            onStatusChange: (_, __) {},
                             onEdit: () {
                               showModalBottomSheet(
                                 context: context,

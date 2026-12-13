@@ -12,31 +12,33 @@ class OfflineCacheService {
   static const String _keyDailyDate = 'offline_daily_date';
   static const String _keyCurrentPlan = 'offline_current_plan';
   static const String _keyPendingActions = 'offline_pending_actions';
+  static const savingsGoalsKey = 'budget_planner_savings_goals_v1';
+  static const financialVersionHeader = 'x-financial-data-version';
+  static const _initialFinancialVersion = '0';
 
   static final OfflineCacheService _instance = OfflineCacheService._internal();
   factory OfflineCacheService() => _instance;
   OfflineCacheService._internal();
 
   Future<void> _queueLock = Future.value();
+  final financialChanges = ValueNotifier<int>(0);
 
   /// Cache today's expenses and balance
   Future<void> cacheTodayData({
     required List<DailyExpenseModel> expenses,
     required double piggyBankSavings,
     required double savingsGoal,
-  }) async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final expensesJson = jsonEncode(expenses.map((e) => e.toJson()).toList());
-      final todayStr = AppTimeService.current.todayIsoDate;
+    int? generation,
+  }) {
+    final todayStr = AppTimeService.current.todayIsoDate;
+    final expensesJson = jsonEncode(expenses.map((e) => e.toJson()).toList());
 
+    return _writeFinancialCache(generation, (prefs) async {
       await prefs.setString(_keyDailyExpenses, expensesJson);
       await prefs.setDouble(_keyPiggySavings, piggyBankSavings);
       await prefs.setDouble(_keySavingsGoal, savingsGoal);
       await prefs.setString(_keyDailyDate, todayStr);
-    } catch (e) {
-      debugPrint('[OfflineCacheService] cacheTodayData error: $e');
-    }
+    });
   }
 
   /// Retrieve cached today data if available
@@ -58,7 +60,9 @@ class OfflineCacheService {
       if (expensesJson == null) return null;
 
       final List<dynamic> list = jsonDecode(expensesJson);
-      final expenses = list.map((e) => DailyExpenseModel.fromJson(e as Map<String, dynamic>)).toList();
+      final expenses = list
+          .map((e) => DailyExpenseModel.fromJson(e as Map<String, dynamic>))
+          .toList();
 
       return DailyHomeData(
         piggyBankSavings: piggySavings,
@@ -72,13 +76,32 @@ class OfflineCacheService {
   }
 
   /// Cache master budget plan
-  Future<void> cacheCurrentPlan(BudgetPlanModel plan) async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
+  Future<void> cacheCurrentPlan(BudgetPlanModel plan, {int? generation}) {
+    return _writeFinancialCache(generation, (prefs) async {
       await prefs.setString(_keyCurrentPlan, jsonEncode(plan.toJson()));
-    } catch (e) {
-      debugPrint('[OfflineCacheService] cacheCurrentPlan error: $e');
-    }
+    });
+  }
+
+  Future<void> cacheSavingsGoals(String goals, {required int generation}) {
+    return _writeFinancialCache(generation, (prefs) async {
+      await prefs.setString(savingsGoalsKey, goals);
+    });
+  }
+
+  Future<void> _writeFinancialCache(
+    int? generation,
+    Future<void> Function(SharedPreferences) write,
+  ) {
+    final savedGeneration = generation ?? financialChanges.value;
+    _queueLock = _queueLock.then((_) async {
+      if (savedGeneration != financialChanges.value) return;
+      try {
+        await write(await SharedPreferences.getInstance());
+      } catch (error) {
+        debugPrint('[OfflineCacheService] Cache write failed: $error');
+      }
+    });
+    return _queueLock;
   }
 
   /// Retrieve cached master budget plan
@@ -95,21 +118,71 @@ class OfflineCacheService {
   }
 
   /// Enqueue an action to be synchronized when back online (serialized to avoid race conditions)
-  Future<void> addPendingAction(Map<String, dynamic> action) {
+  Future<bool> addPendingAction(Map<String, dynamic> action,
+      {int? generation}) {
+    final savedGeneration = generation ?? financialChanges.value;
     final entry = Map<String, dynamic>.from(action)
       ..['createdAt'] = DateTime.now().toIso8601String();
-    _queueLock = _queueLock.then((_) async {
+    final write = _queueLock.then((_) async {
+      if (savedGeneration != financialChanges.value) return false;
       try {
         final prefs = await SharedPreferences.getInstance();
         final actions = await getPendingActions();
         actions.add(entry);
-        await prefs.setString(_keyPendingActions, jsonEncode(actions));
-        debugPrint('[OfflineCacheService] Enqueued offline action: ${entry['type']} (Total: ${actions.length})');
+        final saved =
+            await prefs.setString(_keyPendingActions, jsonEncode(actions));
+        debugPrint(
+            '[OfflineCacheService] Enqueued offline action: ${entry['type']} (Total: ${actions.length})');
+        return saved;
       } catch (e) {
         debugPrint('[OfflineCacheService] addPendingAction error: $e');
+        return false;
       }
     });
-    return _queueLock;
+    _queueLock = write.then<void>((_) {});
+    return write;
+  }
+
+  Future<String> financialVersion(String uid) async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString('financial_version_$uid') ??
+        _initialFinancialVersion;
+  }
+
+  Future<bool> updateFinancialVersion({
+    required String uid,
+    required String expected,
+    required String received,
+  }) {
+    final update = _queueLock.then((_) async {
+      final prefs = await SharedPreferences.getInstance();
+      final key = 'financial_version_$uid';
+      final current = prefs.getString(key) ?? _initialFinancialVersion;
+      if (current == received) return true;
+      if (current != expected) return false;
+
+      for (final cacheKey in [
+        _keyDailyExpenses,
+        _keyDailyDate,
+        _keyPiggySavings,
+        _keySavingsGoal,
+        _keyCurrentPlan,
+        _keyPendingActions,
+        savingsGoalsKey,
+      ]) {
+        if (prefs.containsKey(cacheKey) && !await prefs.remove(cacheKey)) {
+          throw StateError('Could not clear financial data');
+        }
+      }
+      if (!await prefs.setString(key, received)) {
+        throw StateError('Could not save the financial data version');
+      }
+      financialChanges.value++;
+      return true;
+    });
+    _queueLock =
+        update.then<void>((_) {}, onError: (Object _, StackTrace __) {});
+    return update;
   }
 
   /// Get all pending offline actions
@@ -125,9 +198,19 @@ class OfflineCacheService {
     }
   }
 
-  /// Clear pending offline actions
-  Future<void> clearPendingActions() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(_keyPendingActions);
+  Future<void> removeSyncedActions(List<Map<String, dynamic>> synced) {
+    final savedActions = synced.map(jsonEncode).toSet();
+    _queueLock = _queueLock.then((_) async {
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        final actions = await getPendingActions();
+        actions
+            .removeWhere((action) => savedActions.contains(jsonEncode(action)));
+        await prefs.setString(_keyPendingActions, jsonEncode(actions));
+      } catch (e) {
+        debugPrint('[OfflineCacheService] Could not remove synced actions: $e');
+      }
+    });
+    return _queueLock;
   }
 }

@@ -56,25 +56,46 @@ class DailyHomeState {
 class DailyCheckInController extends StateNotifier<DailyHomeState> {
   final DailyCheckInService _service;
   final OfflineCacheService _cacheService = OfflineCacheService();
+  final int _financialGeneration = OfflineCacheService().financialChanges.value;
   final Ref _ref;
+  Future<void> _checkInWrites = Future.value();
+  int _loadSequence = 0;
 
   DailyCheckInController(this._service, this._ref)
       : super(DailyHomeState(selectedDate: AppTimeService.current.now)) {
     loadTodayData();
   }
 
-  Future<void> loadTodayData() async {
-    state = state.copyWith(isLoading: true);
+  Future<void> loadTodayData({bool silent = false}) async {
+    final sequence = ++_loadSequence;
+    final selectedDate = state.selectedDate;
+    if (!silent) {
+      state = state.copyWith(isLoading: true);
+    }
     try {
-      await _ref.read(budgetPlanControllerProvider.notifier).fetchCurrentPlan();
+      await _checkInWrites;
+      await _service.syncPendingActions();
+      final hasPendingCheckIns = await _hasPendingCheckInsInCurrentMonth();
+      if (!mounted || sequence != _loadSequence) return;
+      if (!hasPendingCheckIns ||
+          _ref.read(budgetPlanControllerProvider).plan == null) {
+        await _ref
+            .read(budgetPlanControllerProvider.notifier)
+            .fetchCurrentPlan();
+      }
+      if (!mounted || sequence != _loadSequence) return;
       final planState = _ref.read(budgetPlanControllerProvider);
-      final homeData = await _service.getTodayData(planState.plan, date: state.selectedDate);
-      
-      final currentSavings = planState.plan?.savedAmount ?? homeData.piggyBankSavings;
-      final currentGoal = (planState.plan?.initialBudget != null && planState.plan!.initialBudget > 0)
+      final homeData =
+          await _service.getTodayData(planState.plan, date: selectedDate);
+
+      final currentSavings =
+          planState.plan?.savedAmount ?? homeData.piggyBankSavings;
+      final currentGoal = (planState.plan?.initialBudget != null &&
+              planState.plan!.initialBudget > 0)
           ? planState.plan!.initialBudget
           : (planState.plan?.totalPlanned ?? homeData.savingsGoal);
 
+      if (!mounted || sequence != _loadSequence) return;
       state = state.copyWith(
         piggyBankSavings: currentSavings,
         savingsGoal: currentGoal,
@@ -82,6 +103,7 @@ class DailyCheckInController extends StateNotifier<DailyHomeState> {
         isLoading: false,
       );
     } catch (e) {
+      if (!mounted || sequence != _loadSequence) return;
       state = state.copyWith(isLoading: false, errorMessage: e.toString());
     }
   }
@@ -95,81 +117,185 @@ class DailyCheckInController extends StateNotifier<DailyHomeState> {
   Future<void> syncOfflineData() async {
     state = state.copyWith(isSyncing: true);
     try {
-      await _service.syncPendingActions();
       await loadTodayData();
     } finally {
       state = state.copyWith(isSyncing: false);
     }
   }
 
-  /// Cập nhật trạng thái check-in của một món vào một ngày nhất định.
-  /// status: 'completed' | 'skipped' | 'pending' (cho phép hoàn tác nếu chọn nhầm).
   Future<bool> processCheckIn({
     required DateTime date,
     required String itemId,
     required String status,
+    double? actualAmount,
   }) async {
-    // Idempotency guard: nếu món không còn trong danh sách thì không có gì để thay đổi
-    final itemIndex = state.expenses.indexWhere((e) => e.id == itemId);
-    if (itemIndex == -1) return true;
-
-    final item = state.expenses[itemIndex];
-    final oldStatus = item.status;
-    if (oldStatus == status) return true;
-
-    // 1. Tính toán delta tiền về heo tiết kiệm
-    double piggyDelta = 0;
-    if (oldStatus == 'pending' && status == 'skipped') {
-      piggyDelta = item.amount; // bỏ qua → tiền về heo
-    } else if (oldStatus == 'completed' && status == 'skipped') {
-      piggyDelta = item.amount; // hết "Có tiêu" → tiền về heo
-    } else if (oldStatus == 'skipped' && status == 'completed') {
-      piggyDelta = -item.amount; // hoàn tác bỏ qua → tirar khỏi heo
-    } else if (oldStatus == 'skipped' && status == 'pending') {
-      piggyDelta = -item.amount; // hoàn tác bỏ qua
+    if (!DateHelper.isSameDay(date, state.selectedDate)) {
+      return false;
     }
-    // pending↔completed: không đổi heo
+    final snapshot =
+        state.expenses.where((item) => item.id == itemId).firstOrNull;
+    if (snapshot == null) return false;
+    final result = await _enqueueCheckIn(date, snapshot, status, actualAmount);
+    return result != CheckInSaveResult.rejected;
+  }
 
-    // 2. Cập nhật tại chỗ (giữ món trong danh sách để sau này vẫn sửa lại được)
-    final updatedExpenses = List<DailyExpenseModel>.from(state.expenses)
-      ..[itemIndex] = item.copyWith(status: status);
-
-    state = state.copyWith(
-      piggyBankSavings: state.piggyBankSavings + piggyDelta,
-      expenses: updatedExpenses,
+  Future<CheckInSaveResult> editCheckedInAmount(
+    DailyExpenseModel expense,
+    double amount,
+  ) {
+    if (!expense.isCompleted ||
+        expense.isUnexpected ||
+        expense.id.isEmpty ||
+        !amount.isFinite ||
+        amount < 0) {
+      return Future.value(CheckInSaveResult.rejected);
+    }
+    return _enqueueCheckIn(
+      expense.date,
+      expense,
+      'completed',
+      amount,
+      expectedStatus: 'completed',
     );
+  }
 
-    // Cập nhật Hũ tiết kiệm mục tiêu đang nuôi (cộng khi 'Không tiêu', trừ lại khi hoàn tác)
-    if (piggyDelta != 0) {
-      _ref.read(savingsGoalsControllerProvider.notifier).addSavingsToActiveGoal(piggyDelta);
+  Future<CheckInSaveResult> _enqueueCheckIn(
+    DateTime date,
+    DailyExpenseModel snapshot,
+    String status,
+    double? actualAmount, {
+    String? expectedStatus,
+  }) {
+    final write = _checkInWrites.then((_) => _processCheckIn(
+          date,
+          snapshot,
+          status,
+          actualAmount,
+          expectedStatus: expectedStatus,
+        ));
+    _checkInWrites =
+        write.then<void>((_) {}, onError: (Object _, StackTrace __) {});
+    return write;
+  }
+
+  Future<CheckInSaveResult> _processCheckIn(
+    DateTime date,
+    DailyExpenseModel snapshot,
+    String status,
+    double? actualAmount, {
+    String? expectedStatus,
+  }) async {
+    if (!mounted) return CheckInSaveResult.rejected;
+    final previous = DateHelper.isSameDay(date, state.selectedDate)
+        ? state.expenses.where((item) => item.id == snapshot.id).firstOrNull ??
+            snapshot
+        : snapshot;
+    if (expectedStatus != null && previous.status != expectedStatus) {
+      return CheckInSaveResult.rejected;
+    }
+    final current =
+        previous.copyWith(status: status, actualAmount: actualAmount);
+    if (previous.status == status &&
+        previous.spentAmount == current.spentAmount) {
+      return CheckInSaveResult.saved;
     }
 
-    // 3. Persist local cache (chỉ hôm nay)
-    if (DateHelper.isSameDay(date, AppTimeService.current.now)) {
-      await _cacheService.cacheTodayData(
-        expenses: updatedExpenses,
-        piggyBankSavings: state.piggyBankSavings,
-        savingsGoal: state.savingsGoal,
+    _applyCheckInChange(date, previous, current);
+    await _cacheCheckInDay(date);
+
+    CheckInSaveResult result;
+    try {
+      result = await _service.checkInExpense(
+        date,
+        snapshot.id,
+        status,
+        actualAmount: status == 'completed' ? current.actualAmount : null,
+        expectedStatus: expectedStatus,
+      );
+    } catch (_) {
+      result = CheckInSaveResult.rejected;
+    }
+    if (!mounted) return result;
+
+    if (result == CheckInSaveResult.rejected) {
+      _applyCheckInChange(date, current, previous);
+      await _cacheCheckInDay(date);
+      return result;
+    }
+
+    final now = AppTimeService.current;
+    if (date.year == now.year && date.month == now.month) {
+      if (result == CheckInSaveResult.queued) {
+        final plan = _ref.read(budgetPlanControllerProvider).plan;
+        if (plan != null)
+          await _cacheService.cacheCurrentPlan(plan,
+              generation: _financialGeneration);
+      } else {
+        final hasPendingCheckIns = await _hasPendingCheckInsInCurrentMonth();
+        if (mounted && !hasPendingCheckIns) {
+          await _ref
+              .read(budgetPlanControllerProvider.notifier)
+              .fetchCurrentPlan();
+        }
+      }
+    }
+    return result;
+  }
+
+  void _applyCheckInChange(
+    DateTime date,
+    DailyExpenseModel previous,
+    DailyExpenseModel current,
+  ) {
+    final actualDelta = current.spentAmount - previous.spentAmount;
+    final savedDelta = (current.isSkipped ? current.amount : 0.0) -
+        (previous.isSkipped ? previous.amount : 0.0);
+    final now = AppTimeService.current;
+    final isCurrentMonth = date.year == now.year && date.month == now.month;
+
+    if (DateHelper.isSameDay(date, state.selectedDate)) {
+      state = state.copyWith(
+        expenses: [
+          for (final item in state.expenses)
+            if (item.id == current.id) current else item,
+        ],
+        piggyBankSavings:
+            state.piggyBankSavings + (isCurrentMonth ? savedDelta : 0),
       );
     }
+    if (savedDelta != 0) {
+      _ref
+          .read(savingsGoalsControllerProvider.notifier)
+          .addSavingsToActiveGoal(savedDelta);
+    }
+    if (isCurrentMonth && (actualDelta != 0 || savedDelta != 0)) {
+      _ref
+          .read(budgetPlanControllerProvider.notifier)
+          .incrementActualSpent(actualDelta, savedDelta: savedDelta);
+    }
+  }
 
-    // 4. Gửi lên server
-    final networkSuccess = await _service.checkInExpense(date, itemId, status);
-    if (!networkSuccess) {
-      // Chờ đồng bộ sau khi có kết nối (chỉ hôm nay)
-      if (DateHelper.isSameDay(date, AppTimeService.current.now)) {
-        await _cacheService.addPendingAction({
-          'type': 'check_in',
-          'itemId': itemId,
-          'status': status,
-          'date': date.toIso8601String().substring(0, 10),
-        });
-      }
-    } else {
-      _ref.read(budgetPlanControllerProvider.notifier).fetchCurrentPlan();
+  Future<void> _cacheCheckInDay(DateTime date) async {
+    if (!DateHelper.isSameDay(date, AppTimeService.current.now) ||
+        !DateHelper.isSameDay(date, state.selectedDate)) {
+      return;
     }
 
-    return true;
+    await _cacheService.cacheTodayData(
+      expenses: state.expenses,
+      piggyBankSavings: state.piggyBankSavings,
+      savingsGoal: state.savingsGoal,
+      generation: _financialGeneration,
+    );
+  }
+
+  Future<bool> _hasPendingCheckInsInCurrentMonth() async {
+    final month = AppTimeService.current.todayIsoDate.substring(0, 7);
+    final actions = await _cacheService.getPendingActions();
+    return actions.any((action) =>
+        action['type'] == 'check_in' &&
+        (action['date'] == null ||
+            action['date'].toString().startsWith(month)));
   }
 
   Future<bool> addUnexpectedExpense(
@@ -179,6 +305,20 @@ class DailyCheckInController extends StateNotifier<DailyHomeState> {
   }) async {
     // Ghi đúng vào ngày đang xem (hỗ trợ xem/sửa lịch sử ngày cũ).
     final date = state.selectedDate;
+
+    // Optimistic UI: hiển thị khoản chi phát sinh ngay lập tức không cần chờ mạng
+    final tempExpense = DailyExpenseModel(
+      id: 'temp_${DateTime.now().millisecondsSinceEpoch}',
+      name: reason,
+      amount: amount,
+      category: category ?? 'other',
+      status: 'completed',
+      date: date,
+      isUnexpected: true,
+      note: reason,
+    );
+    state = state.copyWith(expenses: [...state.expenses, tempExpense]);
+
     final success = await _service.addUnexpectedExpense(
       amount,
       reason,
@@ -193,11 +333,11 @@ class DailyCheckInController extends StateNotifier<DailyHomeState> {
         'reason': reason,
         if (category != null) 'category': category,
         'date': date.toIso8601String().substring(0, 10),
-      });
+      }, generation: _financialGeneration);
+    } else {
+      // Đồng bộ ngầm để lấy ID thật từ server mà không làm nháy loading
+      await loadTodayData(silent: true);
     }
-
-    // Refresh home data or deduct from piggy bank
-    await loadTodayData();
     return true;
   }
 
@@ -239,10 +379,12 @@ class DailyCheckInController extends StateNotifier<DailyHomeState> {
         'reason': reason,
         if (category != null) 'category': category,
         'date': date.toIso8601String().substring(0, 10),
-      });
+      }, generation: _financialGeneration);
     }
 
-    await loadTodayData();
+    if (success) {
+      await loadTodayData(silent: true);
+    }
     return true;
   }
 
@@ -260,10 +402,10 @@ class DailyCheckInController extends StateNotifier<DailyHomeState> {
         'type': 'delete_unexpected',
         'expenseId': expenseId,
         'date': date.toIso8601String().substring(0, 10),
-      });
+      }, generation: _financialGeneration);
+    } else {
+      await loadTodayData(silent: true);
     }
-
-    await loadTodayData();
     return true;
   }
 }

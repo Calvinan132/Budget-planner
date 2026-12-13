@@ -14,41 +14,13 @@
       },
       "oauth_client": [
         {
-          "client_id": "185847589576-m6n5k8l908kordcfr9gv7dqj52nm98ub.apps.googleusercontent.com",
-          "client_type": 3
-        }
-      ],
-      "api_key": [
-        {
-          "current_key": "AIzaSyCgSFA4JUFTyQtjWr0Jha_Dgi2VTDF_Orw"
-        }
-      ],
-      "services": {
-        "appinvite_service": {
-          "other_platform_oauth_client": [
-            {
-              "client_id": "185847589576-m6n5k8l908kordcfr9gv7dqj52nm98ub.apps.googleusercontent.com",
-              "client_type": 3
-            },
-            {
-              "client_id": "185847589576-ng6aru7ptr3hth8iamua7da2nk4taa0i.apps.googleusercontent.com",
-              "client_type": 2,
-              "ios_info": {
-                "bundle_id": "com.budgetPlannerApp"
-              }
-            }
-          ]
-        }
-      }
-    },
-    {
-      "client_info": {
-        "mobilesdk_app_id": "1:185847589576:android:bbd10023d1b07447ab53fd",
-        "android_client_info": {
-          "package_name": "com.example.budget_planner_app"
-        }
-      },
-      "oauth_client": [
+          "client_id": "185847589576-baft3fio37k6j903dn8aqalcauv7rgq7.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.budgetplanner.app",
+            "certificate_hash": "0d77240af133b369ff8a77fc69be70249b851ac0"
+          }
+        },
         {
           "client_id": "185847589576-m6n5k8l908kordcfr9gv7dqj52nm98ub.apps.googleusercontent.com",
           "client_type": 3
@@ -67,10 +39,10 @@
               "client_type": 3
             },
             {
-              "client_id": "185847589576-ng6aru7ptr3hth8iamua7da2nk4taa0i.apps.googleusercontent.com",
+              "client_id": "185847589576-2ck9fmvcgip9gnt55lqed0dscd664etb.apps.googleusercontent.com",
               "client_type": 2,
               "ios_info": {
-                "bundle_id": "com.budgetPlannerApp"
+                "bundle_id": "com.budgetplanner.app"
               }
             }
           ]

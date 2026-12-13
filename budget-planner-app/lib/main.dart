@@ -4,14 +4,21 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:firebase_core/firebase_core.dart';
 
 import 'core/services/notification_service.dart';
+import 'core/services/offline_cache_service.dart';
 import 'core/theme/app_theme.dart';
+import 'core/widgets/app_drawer.dart';
+import 'features/auth/controllers/auth_controller.dart';
 import 'features/auth/screens/auth_gate_screen.dart';
 import 'features/auth/screens/welcome_screen.dart';
 import 'features/auth/screens/sign_in_screen.dart';
 import 'features/auth/screens/sign_up_screen.dart';
 import 'features/budget_setup/screens/master_plan_input_screen.dart';
+import 'features/budget_setup/controllers/budget_plan_controller.dart';
 import 'features/budget_setup/screens/plan_overview_screen.dart';
 import 'features/daily_checkin/screens/daily_home_screen.dart';
+import 'features/daily_checkin/controllers/daily_checkin_controller.dart';
+import 'features/daily_checkin/controllers/savings_goals_controller.dart';
+import 'features/reports/controllers/report_controller.dart';
 import 'features/reports/screens/monthly_report_screen.dart';
 import 'features/profile/screens/profile_screen.dart';
 
@@ -45,7 +52,9 @@ Future<void> main() async {
   Future.microtask(() async {
     try {
       if (Firebase.apps.isNotEmpty) {
-        await NotificationService().initialize().timeout(const Duration(seconds: 3));
+        await NotificationService()
+            .initialize()
+            .timeout(const Duration(seconds: 3));
       }
     } catch (e) {
       debugPrint('Notification background initialization skipped/failed: $e');
@@ -53,14 +62,50 @@ Future<void> main() async {
   });
 }
 
-class BudgetPlannerApp extends ConsumerWidget {
+class BudgetPlannerApp extends ConsumerStatefulWidget {
   const BudgetPlannerApp({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<BudgetPlannerApp> createState() => _BudgetPlannerAppState();
+}
+
+class _BudgetPlannerAppState extends ConsumerState<BudgetPlannerApp> {
+  final _navigator = GlobalKey<NavigatorState>();
+  final _financialChanges = OfflineCacheService().financialChanges;
+
+  @override
+  void initState() {
+    super.initState();
+    _financialChanges.addListener(_reloadFinancialScreens);
+  }
+
+  @override
+  void dispose() {
+    _financialChanges.removeListener(_reloadFinancialScreens);
+    super.dispose();
+  }
+
+  void _reloadFinancialScreens() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      ref.invalidate(dioClientProvider);
+      ref.invalidate(budgetPlanControllerProvider);
+      ref.invalidate(dailyCheckInControllerProvider);
+      ref.invalidate(savingsGoalsControllerProvider);
+      ref.invalidate(monthlyReportControllerProvider);
+      ref.invalidate(historyTimelineControllerProvider);
+      ref.read(mainNavIndexProvider.notifier).state = 0;
+      _navigator.currentState?.pushNamedAndRemoveUntil('/', (_) => false);
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final themeMode = ref.watch(themeModeProvider);
 
     return MaterialApp(
+      navigatorKey: _navigator,
       title: 'Budget Planner',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.lightTheme,

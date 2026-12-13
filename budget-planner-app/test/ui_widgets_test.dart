@@ -35,7 +35,7 @@ void main() {
       _wrapWithApp(
         ExpandableExpenseCard(
           expense: expense,
-          onStatusChange: (s) => changedStatus = s,
+          onStatusChange: (s, _) => changedStatus = s,
         ),
       ),
     );
@@ -54,6 +54,41 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(changedStatus, 'skipped');
+  });
+
+  testWidgets('Planned check-in prefills the amount and submits the edited value',
+      (tester) async {
+    double? amount;
+    final expense = DailyExpenseModel(
+      id: 'breakfast',
+      name: 'Ăn sáng',
+      amount: 20000,
+      category: 'food',
+      date: DateTime(2026, 12, 8),
+    );
+    await tester.pumpWidget(
+      _wrapWithApp(
+        ExpandableExpenseCard(
+          expense: expense,
+          onStatusChange: (status, value) {
+            expect(status, 'completed');
+            amount = value;
+          },
+        ),
+      ),
+    );
+    await tester.tap(find.text('Ăn sáng'));
+    await tester.pumpAndSettle();
+
+    final input = find.byType(TextField);
+    expect(tester.widget<TextField>(input).controller?.text, '20000');
+    await tester.enterText(input, '22000');
+    await tester.tap(find.text('Có tiêu'));
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pumpAndSettle();
+
+    expect(amount, 22000);
+    expect(expense.amount, 20000);
   });
 
   testWidgets('ContingencyBufferCard shows uncapped percentage above 100%', (tester) async {

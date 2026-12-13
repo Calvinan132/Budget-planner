@@ -51,7 +51,7 @@ class MonthlyReportScreen extends ConsumerWidget {
           },
         ),
         title: Text(
-          'Financial Serenity',
+          'Báo cáo tháng',
           style: AppTextStyles.headingMedium(color: context.brandText).copyWith(
             fontSize: 18,
           ),
