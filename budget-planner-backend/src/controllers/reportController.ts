@@ -7,7 +7,7 @@ import { ReportQueryDTO } from '../models/report.model';
 export class ReportController {
   public static getMonthlyReport = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const userId = req.user!.uid;
+      const userId = req.financialDataId!;
       const query = req.query as unknown as ReportQueryDTO;
 
       const report = await ReportService.getMonthlyReport(userId, query.month, query.year);
@@ -24,7 +24,7 @@ export class ReportController {
 
   public static getDailyHistory = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const userId = req.user!.uid;
+      const userId = req.financialDataId!;
       const query = req.query as unknown as ReportQueryDTO;
 
       const history = await ReportService.getDailyHistory(userId, query.month, query.year);

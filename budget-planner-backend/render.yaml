@@ -13,3 +13,11 @@ services:
         value: "false"
       - key: FIREBASE_SERVICE_ACCOUNT_JSON
         sync: false
+      - key: FIREBASE_WEB_API_KEY
+        sync: false
+      - key: RESEND_API_KEY
+        sync: false
+      - key: OTP_FROM_EMAIL
+        sync: false
+      - key: OTP_SIGNING_SECRET
+        sync: false

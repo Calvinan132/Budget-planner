@@ -1,12 +1,13 @@
 import { Router } from 'express';
 import { PlanController } from '../controllers/planController';
 import { authMiddleware } from '../middlewares/authMiddleware';
+import { financialDataMiddleware } from '../middlewares/financialDataMiddleware';
 import { validateRequest } from '../middlewares/zodValidator';
 import { createPlanSchema, updatePlanSchema } from '../models/plan.model';
 
 const router = Router();
 
-router.use(authMiddleware);
+router.use(authMiddleware, financialDataMiddleware);
 
 // POST /api/plans - Create master budget for a month
 router.post('/', validateRequest(createPlanSchema, 'body'), PlanController.createPlan);

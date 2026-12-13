@@ -7,6 +7,7 @@ import { MESSAGES } from '../constants/messages';
 export interface AuthenticatedUser {
   uid: string;
   email?: string;
+  developmentBypass?: boolean;
 }
 
 declare global {
@@ -17,11 +18,14 @@ declare global {
   }
 }
 
-export const authMiddleware = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+const authenticate = (allowDevBypass: boolean) => async (req: Request, res: Response, next: NextFunction): Promise<void> => {
   const authHeader = req.headers.authorization;
 
   // Never allow auth bypass in production
-  if (env.DEV_AUTH_BYPASS && env.NODE_ENV !== 'production') {
+  const isDevToken = authHeader === 'Bearer dev_bypass_token'
+    || authHeader?.startsWith('Bearer mock_token');
+  if (allowDevBypass && env.DEV_AUTH_BYPASS && env.NODE_ENV !== 'production' &&
+      (!authHeader?.startsWith('Bearer ') || isDevToken)) {
     // Development mode: Lấy user ID thật của người dùng được gửi từ App
     const devUid =
       (req.headers['x-user-id'] as string) ||
@@ -30,15 +34,17 @@ export const authMiddleware = async (req: Request, res: Response, next: NextFunc
     if (devUid && devUid.trim() !== '') {
       req.user = {
         uid: devUid,
+        developmentBypass: true,
         email: (req.headers['x-user-email'] as string) || `${devUid}@gmail.com`,
       };
       return next();
     }
 
     // Cho phép token dev_bypass_token hoặc mock token từ Flow Monitor Web
-    if (authHeader && (authHeader.includes('dev_bypass_token') || authHeader.includes('mock_token'))) {
+    if (isDevToken) {
       req.user = {
         uid: 'dev_user_monitor',
+        developmentBypass: true,
         email: 'dev_user_monitor@gmail.com',
       };
       return next();
@@ -64,7 +70,16 @@ export const authMiddleware = async (req: Request, res: Response, next: NextFunc
   }
 
   try {
-    const decodedToken = await auth.verifyIdToken(token);
+    const decodedToken = await auth.verifyIdToken(token, !allowDevBypass);
+    const provider = decodedToken.firebase.sign_in_provider;
+    if ((provider === 'password' || provider === 'custom') && !decodedToken.email_verified) {
+      res.status(HTTP_STATUS.FORBIDDEN).json({
+        success: false,
+        code: 'EMAIL_VERIFICATION_REQUIRED',
+        message: 'Verify your email address before continuing.',
+      });
+      return;
+    }
     req.user = {
       uid: decodedToken.uid,
       email: decodedToken.email,
@@ -78,3 +93,6 @@ export const authMiddleware = async (req: Request, res: Response, next: NextFunc
     });
   }
 };
+
+export const authMiddleware = authenticate(true);
+export const firebaseAuthMiddleware = authenticate(false);

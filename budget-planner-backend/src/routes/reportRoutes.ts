@@ -1,12 +1,13 @@
 import { Router } from 'express';
 import { ReportController } from '../controllers/reportController';
 import { authMiddleware } from '../middlewares/authMiddleware';
+import { financialDataMiddleware } from '../middlewares/financialDataMiddleware';
 import { validateRequest } from '../middlewares/zodValidator';
 import { reportQuerySchema } from '../models/report.model';
 
 const router = Router();
 
-router.use(authMiddleware);
+router.use(authMiddleware, financialDataMiddleware);
 
 // GET /api/reports/monthly - Performance data report
 router.get('/monthly', validateRequest(reportQuerySchema, 'query'), ReportController.getMonthlyReport);

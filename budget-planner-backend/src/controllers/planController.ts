@@ -7,7 +7,7 @@ import { CreatePlanDTO, UpdatePlanDTO } from '../models/plan.model';
 export class PlanController {
   public static createPlan = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const userId = req.user!.uid;
+      const userId = req.financialDataId!;
       const data: CreatePlanDTO = req.body;
 
       const plan = await PlanService.createPlan(userId, data);
@@ -24,7 +24,7 @@ export class PlanController {
 
   public static getCurrentPlan = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const userId = req.user!.uid;
+      const userId = req.financialDataId!;
       const month = req.query.month ? parseInt(req.query.month as string, 10) : undefined;
       const year = req.query.year ? parseInt(req.query.year as string, 10) : undefined;
 
@@ -42,7 +42,7 @@ export class PlanController {
 
   public static updateCurrentPlan = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const userId = req.user!.uid;
+      const userId = req.financialDataId!;
       const data: UpdatePlanDTO = req.body;
 
       const plan = await PlanService.updateCurrentPlan(userId, data);
@@ -59,7 +59,7 @@ export class PlanController {
 
   public static clonePreviousPlan = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const userId = req.user!.uid;
+      const userId = req.financialDataId!;
       const targetMonth = req.body.month ? parseInt(req.body.month as string, 10) : undefined;
       const targetYear = req.body.year ? parseInt(req.body.year as string, 10) : undefined;
 

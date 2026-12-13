@@ -7,6 +7,7 @@ import { errorHandler } from './middlewares/errorHandler';
 import { HTTP_STATUS } from './constants/statusCodes';
 import { flowMonitor } from './middlewares/flowMonitorMiddleware';
 import { env } from './config/env';
+import { dataVersionHeader } from './services/financialDataService';
 
 const app = express();
 
@@ -14,6 +15,7 @@ const app = express();
 app.use(
   cors({
     origin: env.CORS_ORIGIN ? env.CORS_ORIGIN.split(',').map((o) => o.trim()) : true,
+    exposedHeaders: [dataVersionHeader],
   }),
 );
 app.use(express.json({ limit: '1mb' }));

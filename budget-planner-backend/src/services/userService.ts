@@ -1,5 +1,8 @@
 import { db } from '../config/firebase';
+import { env } from '../config/env';
 import { inMemoryDb } from '../config/inMemoryDb';
+import { HTTP_STATUS } from '../constants/statusCodes';
+import { AppError } from '../middlewares/errorHandler';
 import { SyncUserDTO, UserProfile } from '../models/user.model';
 
 const USERS_COLLECTION = 'users';
@@ -49,6 +52,10 @@ export class UserService {
         return updatedUser;
       }
     } catch (error) {
+      if (env.NODE_ENV === 'production') {
+        console.error('[UserService] Could not sync the user profile:', error);
+        throw new AppError('Unable to sync the user profile', HTTP_STATUS.SERVICE_UNAVAILABLE);
+      }
       console.warn('[UserService] Firestore operation failed, falling back to inMemoryDb:', error);
       const existing = inMemoryDb.users[userId] as UserProfile | undefined;
       const user: UserProfile = {

@@ -195,7 +195,8 @@ export class PlanService {
         return plan;
       }
     } catch (err) {
-      console.warn('[PlanService] Firestore get failed, fallback to inMemoryDb:', err);
+      console.warn('[PlanService] Firestore get failed:', err);
+      throw new AppError('Unable to check the current plan', HTTP_STATUS.SERVICE_UNAVAILABLE);
     }
 
     throw new AppError(MESSAGES.PLAN.NOT_FOUND, HTTP_STATUS.NOT_FOUND);

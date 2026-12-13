@@ -7,7 +7,7 @@ import { CheckInStatusDTO, UnexpectedExpenseDTO } from '../models/dailyLog.model
 export class DailyLogController {
   public static getToday = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const userId = req.user!.uid;
+      const userId = req.financialDataId!;
       const targetDate = req.query.date as string | undefined;
 
       const dailyLog = await DailyLogService.getTodayLog(userId, targetDate);
@@ -24,7 +24,7 @@ export class DailyLogController {
 
   public static checkInItem = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const userId = req.user!.uid;
+      const userId = req.financialDataId!;
       const dto: CheckInStatusDTO = req.body;
       const targetDate = req.query.date as string | undefined;
 
@@ -42,7 +42,7 @@ export class DailyLogController {
 
   public static addUnexpectedExpense = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const userId = req.user!.uid;
+      const userId = req.financialDataId!;
       const dto: UnexpectedExpenseDTO = req.body;
       const targetDate = req.query.date as string | undefined;
 
@@ -60,7 +60,7 @@ export class DailyLogController {
 
   public static deleteUnexpectedExpense = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const userId = req.user!.uid;
+      const userId = req.financialDataId!;
       const expenseId = req.params.expenseId as string;
       const targetDate = req.query.date as string | undefined;
 
@@ -78,7 +78,7 @@ export class DailyLogController {
 
   public static updateUnexpectedExpense = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const userId = req.user!.uid;
+      const userId = req.financialDataId!;
       const expenseId = req.params.expenseId as string;
       const dto: UnexpectedExpenseDTO = req.body;
       const targetDate = req.query.date as string | undefined;

@@ -1,12 +1,13 @@
 import { Router } from 'express';
 import { DailyLogController } from '../controllers/dailyLogController';
 import { authMiddleware } from '../middlewares/authMiddleware';
+import { financialDataMiddleware } from '../middlewares/financialDataMiddleware';
 import { validateRequest } from '../middlewares/zodValidator';
 import { checkInStatusSchema, unexpectedExpenseSchema } from '../models/dailyLog.model';
 
 const router = Router();
 
-router.use(authMiddleware);
+router.use(authMiddleware, financialDataMiddleware);
 
 // GET /api/daily/today - Get today's check-in items (auto populates if missing)
 router.get('/today', DailyLogController.getToday);

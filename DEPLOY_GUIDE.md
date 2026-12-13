@@ -18,6 +18,13 @@
 ### Cách 2: Railway / Fly.io / VPS (Docker)
 - Đã có sẵn `budget-planner-backend/Dockerfile`. Chỉ cần chọn deploy bằng Dockerfile và nạp biến `FIREBASE_SERVICE_ACCOUNT_JSON`.
 
+### Cấu hình đăng nhập bằng tên và OTP email
+
+- Bật phương thức Email/Password trong Firebase Authentication. Đặt `FIREBASE_WEB_API_KEY` bằng khóa của cùng dự án Firebase với app và tài khoản dịch vụ. [Firebase Auth REST API](https://firebase.google.com/docs/reference/rest/auth#section-sign-in-email-password)
+- Đặt `RESEND_API_KEY` và `OTP_FROM_EMAIL` bằng khóa gửi email và địa chỉ thuộc miền gửi đã xác minh trên Resend. [Resend Send Email API](https://resend.com/docs/api-reference/emails/send-email)
+- Đặt `OTP_SIGNING_SECRET` bằng chuỗi bí mật ngẫu nhiên dài ít nhất 32 ký tự. Lưu biến này và khóa Resend trong môi trường backend.
+- Triển khai backend đã cấu hình trước khi phát hành app dùng OTP. Tài khoản đã xác minh vẫn đăng nhập được bằng email và có thể chọn tên đăng nhập trong mục **Tài khoản**.
+
 ---
 
 ## 2. Build APK cài lên điện thoại Android thật

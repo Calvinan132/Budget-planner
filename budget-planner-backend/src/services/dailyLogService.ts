@@ -6,11 +6,60 @@ import { AppError } from '../middlewares/errorHandler';
 import { HTTP_STATUS } from '../constants/statusCodes';
 import { MESSAGES } from '../constants/messages';
 import { PlanService } from './planService';
+import { env } from '../config/env';
 import { inMemoryDb } from '../config/inMemoryDb';
 import { db } from '../config/firebase';
 
 const DAILY_LOGS_COLLECTION = 'daily_logs';
 const PLANS_COLLECTION = 'monthly_plans';
+
+function applyCheckIn(log: DailyLog | undefined, dto: CheckInStatusDTO, day: number) {
+  if (!log) {
+    throw new AppError(MESSAGES.DAILY.LOG_NOT_FOUND, HTTP_STATUS.NOT_FOUND);
+  }
+  const index = log.items.findIndex((item) =>
+    item.id === dto.itemId || `daily_${item.routineId}_${day}` === dto.itemId
+  );
+  if (index === -1) {
+    throw new AppError(MESSAGES.DAILY.ITEM_NOT_FOUND, HTTP_STATUS.NOT_FOUND);
+  }
+
+  const item = log.items[index]!;
+  if (dto.expectedStatus && item.status !== dto.expectedStatus) {
+    throw new AppError('This expense is no longer checked in as spent', HTTP_STATUS.CONFLICT);
+  }
+  const { actualAmount: oldAmount, ...plannedItem } = item;
+  const oldSpent = item.status === 'completed' ? (oldAmount ?? item.amount) : 0;
+  const newSpent = dto.status === 'completed'
+    ? (dto.actualAmount ?? (item.status === 'completed' ? oldSpent : item.amount))
+    : 0;
+  const actualDelta = newSpent - oldSpent;
+  const savedDelta = (dto.status === 'skipped' ? item.amount : 0)
+    - (item.status === 'skipped' ? item.amount : 0);
+
+  if (item.status === dto.status && actualDelta === 0) {
+    return { dailyLog: log, updatedItem: item, actualDelta, savedDelta };
+  }
+  const updatedItem: DailyCheckInItem = {
+    ...plannedItem,
+    status: dto.status,
+    ...(dto.status === 'completed' ? { actualAmount: newSpent } : {}),
+  };
+  const items = [...log.items];
+  items[index] = updatedItem;
+  const dailyLog = { ...log, items, updatedAt: new Date().toISOString() };
+  return { dailyLog, updatedItem, actualDelta, savedDelta };
+}
+
+function applyCheckInTotals(plan: MonthlyPlan | undefined, actualDelta: number, savedDelta: number) {
+  if (!plan || (actualDelta === 0 && savedDelta === 0)) return undefined;
+  return {
+    ...plan,
+    actualSpent: Math.max(0, Math.round((plan.actualSpent + actualDelta) * 100) / 100),
+    savedAmount: Math.max(0, Math.round((plan.savedAmount + savedDelta) * 100) / 100),
+    updatedAt: new Date().toISOString(),
+  };
+}
 
 export class DailyLogService {
   public static getDailyLogDocId(userId: string, dateStr: string): string {
@@ -131,129 +180,40 @@ export class DailyLogService {
     const logRef = db.collection(DAILY_LOGS_COLLECTION).doc(logDocId);
     const planRef = db.collection(PLANS_COLLECTION).doc(planDocId);
 
-    // Try executing with Firestore Atomic Transaction
+    // An offline-generated item can arrive before the server has created this day's log.
+    if (dto.itemId.startsWith('daily_')) await this.getTodayLog(userId, dateStr);
+
     try {
-      return await db.runTransaction(async (transaction) => {
-        // 1. ALL READS FIRST (Bắt buộc theo quy tắc Firestore Transaction)
+      const result = await db.runTransaction(async (transaction) => {
         const logDoc = await transaction.get(logRef);
         const planDoc = await transaction.get(planRef);
+        const original = logDoc.exists ? (logDoc.data() as DailyLog) : inMemoryDb.dailyLogs[logDocId];
+        const next = applyCheckIn(original, dto, dt.day);
+        const plan = planDoc.exists ? (planDoc.data() as MonthlyPlan) : undefined;
+        const updatedPlan = applyCheckInTotals(plan, next.actualDelta, next.savedDelta);
 
-        let dailyLog = logDoc.exists ? (logDoc.data() as DailyLog) : inMemoryDb.dailyLogs[logDocId];
-
-        if (!dailyLog) {
-          throw new AppError(MESSAGES.DAILY.LOG_NOT_FOUND, HTTP_STATUS.NOT_FOUND);
+        if (next.dailyLog !== original || !logDoc.exists) {
+          transaction.set(logRef, next.dailyLog, { merge: true });
         }
-
-        const itemIndex = dailyLog.items.findIndex((item: DailyCheckInItem) => item.id === dto.itemId);
-        if (itemIndex === -1) {
-          throw new AppError(MESSAGES.DAILY.ITEM_NOT_FOUND, HTTP_STATUS.NOT_FOUND);
-        }
-
-        const targetItem = dailyLog.items[itemIndex]!;
-        const oldStatus = targetItem.status;
-        const newStatus = dto.status;
-
-        if (oldStatus === newStatus) {
-          return { dailyLog, updatedItem: targetItem };
-        }
-
-        // Calculate delta
-        let deltaActualSpent = 0;
-        let deltaSavedAmount = 0;
-
-        // actualSpent = tiền thực chi ("Có tiêu"); skipped không trừ actualSpent
-        // khi khoản đó chưa từng được chi → tránh actualSpent thành số âm.
-        if (oldStatus === 'pending' && newStatus === 'completed') {
-          deltaActualSpent += targetItem.amount;
-        } else if (oldStatus === 'pending' && newStatus === 'skipped') {
-          deltaSavedAmount += targetItem.amount;
-        } else if (oldStatus === 'completed' && newStatus === 'skipped') {
-          deltaActualSpent -= targetItem.amount;
-          deltaSavedAmount += targetItem.amount;
-        } else if (oldStatus === 'skipped' && newStatus === 'completed') {
-          deltaSavedAmount -= targetItem.amount;
-          deltaActualSpent += targetItem.amount;
-        } else if (oldStatus === 'completed' && newStatus === 'pending') {
-          deltaActualSpent -= targetItem.amount;
-        } else if (oldStatus === 'skipped' && newStatus === 'pending') {
-          deltaSavedAmount -= targetItem.amount;
-        }
-
-        targetItem.status = newStatus;
-        dailyLog.updatedAt = new Date().toISOString();
-
-        // 2. ALL WRITES AFTER READS
-        transaction.set(logRef, dailyLog, { merge: true });
-
-        if (planDoc.exists && (deltaActualSpent !== 0 || deltaSavedAmount !== 0)) {
-          const plan = planDoc.data() as MonthlyPlan;
-          const updatedPlan = {
-            ...plan,
-            actualSpent: Math.max(0, Math.round((plan.actualSpent + deltaActualSpent) * 100) / 100),
-            savedAmount: Math.max(0, Math.round((plan.savedAmount + deltaSavedAmount) * 100) / 100),
-            updatedAt: new Date().toISOString(),
-          };
-          transaction.set(planRef, updatedPlan, { merge: true });
-          inMemoryDb.plans[planDocId] = updatedPlan;
-        }
-
-        inMemoryDb.dailyLogs[logDocId] = dailyLog;
-        return { dailyLog, updatedItem: targetItem };
+        if (updatedPlan) transaction.set(planRef, updatedPlan, { merge: true });
+        return { dailyLog: next.dailyLog, updatedItem: next.updatedItem, updatedPlan };
       });
-    } catch (err: any) {
-      if (err instanceof AppError) throw err;
-      console.warn('[DailyLogService] Firestore transaction failed, falling back to inMemoryDb:', err);
 
-      // In-Memory Fallback Execution
-      const dailyLog = inMemoryDb.dailyLogs[logDocId];
-      if (!dailyLog) {
-        throw new AppError(MESSAGES.DAILY.LOG_NOT_FOUND, HTTP_STATUS.NOT_FOUND);
+      if (result.updatedPlan) inMemoryDb.plans[planDocId] = result.updatedPlan;
+      inMemoryDb.dailyLogs[logDocId] = result.dailyLog;
+      return { dailyLog: result.dailyLog, updatedItem: result.updatedItem };
+    } catch (error) {
+      if (error instanceof AppError) throw error;
+      if (env.NODE_ENV === 'production') {
+        console.error('[DailyLogService] Could not save check-in:', error);
+        throw new AppError('Unable to save the daily check-in', HTTP_STATUS.SERVICE_UNAVAILABLE);
       }
 
-      const itemIndex = dailyLog.items.findIndex((item: any) => item.id === dto.itemId);
-      if (itemIndex === -1) {
-        throw new AppError(MESSAGES.DAILY.ITEM_NOT_FOUND, HTTP_STATUS.NOT_FOUND);
-      }
-
-      const targetItem = dailyLog.items[itemIndex]!;
-      const oldStatus = targetItem.status;
-      const newStatus = dto.status;
-
-      if (oldStatus === newStatus) {
-        return { dailyLog, updatedItem: targetItem };
-      }
-
-      targetItem.status = newStatus;
-      dailyLog.updatedAt = new Date().toISOString();
-
-      let deltaActualSpent = 0;
-      let deltaSavedAmount = 0;
-
-      // Same semantics as transaction branch above (no negative actualSpent).
-      if (oldStatus === 'pending' && newStatus === 'completed') {
-        deltaActualSpent += targetItem.amount;
-      } else if (oldStatus === 'pending' && newStatus === 'skipped') {
-        deltaSavedAmount += targetItem.amount;
-      } else if (oldStatus === 'completed' && newStatus === 'skipped') {
-        deltaActualSpent -= targetItem.amount;
-        deltaSavedAmount += targetItem.amount;
-      } else if (oldStatus === 'skipped' && newStatus === 'completed') {
-        deltaSavedAmount -= targetItem.amount;
-        deltaActualSpent += targetItem.amount;
-      } else if (oldStatus === 'completed' && newStatus === 'pending') {
-        deltaActualSpent -= targetItem.amount;
-      } else if (oldStatus === 'skipped' && newStatus === 'pending') {
-        deltaSavedAmount -= targetItem.amount;
-      }
-
-      const plan = inMemoryDb.plans[planDocId] as MonthlyPlan | undefined;
-      if (plan && (deltaActualSpent !== 0 || deltaSavedAmount !== 0)) {
-        plan.actualSpent = Math.max(0, Math.round((plan.actualSpent + deltaActualSpent) * 100) / 100);
-        plan.savedAmount = Math.max(0, Math.round((plan.savedAmount + deltaSavedAmount) * 100) / 100);
-        plan.updatedAt = new Date().toISOString();
-      }
-
-      return { dailyLog, updatedItem: targetItem };
+      const next = applyCheckIn(inMemoryDb.dailyLogs[logDocId], dto, dt.day);
+      const updatedPlan = applyCheckInTotals(inMemoryDb.plans[planDocId], next.actualDelta, next.savedDelta);
+      if (updatedPlan) inMemoryDb.plans[planDocId] = updatedPlan;
+      inMemoryDb.dailyLogs[logDocId] = next.dailyLog;
+      return { dailyLog: next.dailyLog, updatedItem: next.updatedItem };
     }
   }
 

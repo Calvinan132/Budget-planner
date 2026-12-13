@@ -8,6 +8,7 @@ export interface DailyCheckInItem {
   routineId: string;
   name: string;
   amount: number;
+  actualAmount?: number;
   type: ItemType;
   status: ItemStatus;
 }
@@ -34,6 +35,12 @@ export const checkInStatusSchema = z.object({
   status: z.enum(['completed', 'skipped', 'pending'], {
     errorMap: () => ({ message: "Status must be 'completed', 'skipped', or 'pending'" }),
   }),
+  actualAmount: z.number().finite().nonnegative().optional(),
+  expectedStatus: z.literal('completed').optional(),
+}).refine(({ status, actualAmount, expectedStatus }) =>
+  status === 'completed' || (actualAmount === undefined && expectedStatus === undefined), {
+  path: ['actualAmount'],
+  message: 'Actual amount requires a completed check-in',
 });
 
 export const unexpectedExpenseSchema = z.object({

@@ -3,6 +3,7 @@ import { DateTime } from 'luxon';
 import { db, messaging } from '../config/firebase';
 import { DailyLog } from '../models/dailyLog.model';
 import { UserProfile } from '../models/user.model';
+import { financialDataId, financialDataOwner, readFinancialDataState } from '../services/financialDataService';
 
 const DAILY_LOGS_COLLECTION = 'daily_logs';
 const USERS_COLLECTION = 'users';
@@ -41,7 +42,12 @@ export const sendCheckInPushNotifications = async (): Promise<void> => {
 
     // 3. Retrieve FCM tokens for pending users
     const fcmTokens: string[] = [];
-    const userIdsArray = Array.from(pendingUserIds);
+    const activeOwners = await Promise.all(Array.from(pendingUserIds, async (dataId) => {
+      const uid = financialDataOwner(dataId);
+      const state = await readFinancialDataState(uid);
+      return !state.pending && financialDataId(uid, state.version) === dataId ? uid : null;
+    }));
+    const userIdsArray = activeOwners.filter((uid): uid is string => uid !== null);
 
     // Chunk queries to handle Firestore "in" filter limit of 30 items
     const chunkSize = 30;
@@ -96,29 +102,34 @@ export const autoResolvePendingDailyItems = async (): Promise<void> => {
     const logsSnapshot = await db.collection(DAILY_LOGS_COLLECTION).where('date', '==', todayStr).get();
     if (logsSnapshot.empty) return;
 
-    let updatedCount = 0;
-    const batch = db.batch();
+    const writer = db.bulkWriter();
+    const writes: Promise<number>[] = [];
 
     logsSnapshot.docs.forEach((doc) => {
       const log = doc.data() as DailyLog;
-      let hasChange = false;
+      let count = 0;
 
       log.items.forEach((item) => {
         if (item.status === 'pending') {
           item.status = 'completed'; // Mặc định đã tiêu nếu không tích bỏ qua
-          hasChange = true;
-          updatedCount++;
+          count++;
         }
       });
 
-      if (hasChange) {
+      if (count > 0) {
         log.updatedAt = new Date().toISOString();
-        batch.set(doc.ref, log, { merge: true });
+        writes.push(writer.update(doc.ref, { items: log.items, updatedAt: log.updatedAt })
+          .then(() => count)
+          .catch((error: { code?: number }) => {
+            if (error.code !== 5) console.error('[Midnight Job] Update failed:', error);
+            return 0;
+          }));
       }
     });
 
+    await writer.close();
+    const updatedCount = (await Promise.all(writes)).reduce((sum, count) => sum + count, 0);
     if (updatedCount > 0) {
-      await batch.commit();
       console.log(`[Midnight Job] Successfully auto-completed ${updatedCount} pending items.`);
     }
   } catch (error) {

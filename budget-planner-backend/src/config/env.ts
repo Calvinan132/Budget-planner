@@ -11,6 +11,10 @@ const envSchema = z.object({
   FIREBASE_PRIVATE_KEY: z.string().optional(),
   FIREBASE_SERVICE_ACCOUNT_PATH: z.string().optional(),
   FIREBASE_SERVICE_ACCOUNT_JSON: z.string().optional(),
+  FIREBASE_WEB_API_KEY: z.string().optional(),
+  RESEND_API_KEY: z.string().optional(),
+  OTP_FROM_EMAIL: z.string().optional(),
+  OTP_SIGNING_SECRET: z.string().optional(),
   CORS_ORIGIN: z.string().optional(),
   DEV_AUTH_BYPASS: z
     .string()
