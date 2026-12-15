@@ -75,17 +75,20 @@ export class PlanService {
       id: item.id || uuidv4(),
       name: item.name,
       amount: item.amount,
+      ...(item.category ? { category: item.category } : {}),
     }));
     const weeklyRoutines = data.weeklyRoutines.map((item) => ({
       id: item.id || uuidv4(),
       name: item.name,
       amount: item.amount,
       frequencyPerWeek: item.frequencyPerWeek,
+      ...(item.category ? { category: item.category } : {}),
     }));
     const monthlyFixed = data.monthlyFixed.map((item) => ({
       id: item.id || uuidv4(),
       name: item.name,
       amount: item.amount,
+      ...(item.category ? { category: item.category } : {}),
     }));
 
     // Xác định ngày bắt đầu tính kế hoạch và số ngày hiệu lực
@@ -216,6 +219,7 @@ export class PlanService {
           id: item.id || uuidv4(),
           name: item.name,
           amount: item.amount,
+          ...(item.category ? { category: item.category } : {}),
         }))
       : currentPlan.dailyRoutines;
 
@@ -225,6 +229,7 @@ export class PlanService {
           name: item.name,
           amount: item.amount,
           frequencyPerWeek: item.frequencyPerWeek,
+          ...(item.category ? { category: item.category } : {}),
         }))
       : currentPlan.weeklyRoutines;
 
@@ -233,6 +238,7 @@ export class PlanService {
           id: item.id || uuidv4(),
           name: item.name,
           amount: item.amount,
+          ...(item.category ? { category: item.category } : {}),
         }))
       : currentPlan.monthlyFixed;
 
@@ -298,13 +304,22 @@ export class PlanService {
     return this.createPlan(userId, {
       month: targetMonth,
       year: targetYear,
-      dailyRoutines: prevPlan.dailyRoutines.map((r) => ({ name: r.name, amount: r.amount })),
+      dailyRoutines: prevPlan.dailyRoutines.map((r) => ({
+        name: r.name,
+        amount: r.amount,
+        ...(r.category ? { category: r.category } : {}),
+      })),
       weeklyRoutines: prevPlan.weeklyRoutines.map((w) => ({
         name: w.name,
         amount: w.amount,
         frequencyPerWeek: w.frequencyPerWeek,
+        ...(w.category ? { category: w.category } : {}),
       })),
-      monthlyFixed: prevPlan.monthlyFixed.map((m) => ({ name: m.name, amount: m.amount })),
+      monthlyFixed: prevPlan.monthlyFixed.map((m) => ({
+        name: m.name,
+        amount: m.amount,
+        ...(m.category ? { category: m.category } : {}),
+      })),
     });
   }
 }

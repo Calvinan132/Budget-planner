@@ -152,16 +152,18 @@ export class ReportService {
   public static async getDailyHistory(
     userId: string,
     month?: number,
-    year?: number
+    year?: number,
+    customStartDate?: string,
+    customEndDate?: string,
   ): Promise<DailyBreakdownHistoryResponse> {
     const nowVietnam = DateTime.now().setZone('Asia/Ho_Chi_Minh');
     const targetMonth = month || nowVietnam.month;
     const targetYear = year || nowVietnam.year;
     const monthStr = targetMonth.toString().padStart(2, '0');
 
-    const startDate = `${targetYear}-${monthStr}-01`;
     const daysInMonth = new Date(targetYear, targetMonth, 0).getDate();
-    const endDate = `${targetYear}-${monthStr}-${daysInMonth.toString().padStart(2, '0')}`;
+    const startDate = customStartDate || `${targetYear}-${monthStr}-01`;
+    const endDate = customEndDate || `${targetYear}-${monthStr}-${daysInMonth.toString().padStart(2, '0')}`;
 
     const logs = (await this.getLogsForUserInRange(userId, startDate, endDate)).sort((a, b) =>
       a.date.localeCompare(b.date)
@@ -170,6 +172,8 @@ export class ReportService {
     return {
       month: targetMonth,
       year: targetYear,
+      startDate,
+      endDate,
       daysCount: logs.length,
       logs,
     };

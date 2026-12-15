@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -72,15 +74,40 @@ class BudgetPlannerApp extends ConsumerStatefulWidget {
 class _BudgetPlannerAppState extends ConsumerState<BudgetPlannerApp> {
   final _navigator = GlobalKey<NavigatorState>();
   final _financialChanges = OfflineCacheService().financialChanges;
+  StreamSubscription<List<ConnectivityResult>>? _connectivitySub;
+  bool _wasOffline = false;
 
   @override
   void initState() {
     super.initState();
     _financialChanges.addListener(_reloadFinancialScreens);
+    _startConnectivityAutoSync();
+  }
+
+  void _startConnectivityAutoSync() {
+    try {
+      _connectivitySub = Connectivity().onConnectivityChanged.listen((results) {
+        final isOnline =
+            results.any((r) => r != ConnectivityResult.none);
+        if (!isOnline) {
+          _wasOffline = true;
+          return;
+        }
+        if (_wasOffline && mounted && ref.read(authControllerProvider).isAuthenticated) {
+          _wasOffline = false;
+          ref
+              .read(dailyCheckInControllerProvider.notifier)
+              .loadTodayData(silent: true);
+        }
+      });
+    } catch (e) {
+      debugPrint('[BudgetPlannerApp] Connectivity listener skipped: $e');
+    }
   }
 
   @override
   void dispose() {
+    _connectivitySub?.cancel();
     _financialChanges.removeListener(_reloadFinancialScreens);
     super.dispose();
   }

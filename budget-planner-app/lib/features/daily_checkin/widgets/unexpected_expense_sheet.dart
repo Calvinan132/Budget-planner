@@ -3,8 +3,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_text_styles.dart';
 import '../../../core/constants/expense_categories.dart';
+import '../../../core/services/custom_categories_controller.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/currency_formatter.dart';
+import '../../../core/widgets/manage_categories_sheet.dart';
 import '../../../models/daily_expense_model.dart';
 import '../controllers/daily_checkin_controller.dart';
 import '../../budget_setup/controllers/budget_plan_controller.dart';
@@ -167,6 +169,8 @@ class _UnexpectedExpenseSheetState extends ConsumerState<UnexpectedExpenseSheet>
 
   @override
   Widget build(BuildContext context) {
+    ref.watch(customCategoriesProvider);
+    final allCategories = ExpenseCategory.all;
     final double currentAmount = double.tryParse(_amountStr) ?? 0;
     final plan = ref.watch(budgetPlanControllerProvider).plan;
     final buffer = plan?.contingencyBuffer ?? 0.0;
@@ -310,15 +314,39 @@ class _UnexpectedExpenseSheetState extends ConsumerState<UnexpectedExpenseSheet>
 
               const SizedBox(height: 14),
 
-              // Category Selector Chips
+              // Category Selector Chips (+ nút thêm mục riêng)
               SizedBox(
                 height: 38,
                 child: ListView.separated(
                   scrollDirection: Axis.horizontal,
-                  itemCount: ExpenseCategory.all.length,
+                  itemCount: allCategories.length + 1,
                   separatorBuilder: (_, __) => const SizedBox(width: 8),
                   itemBuilder: (context, index) {
-                    final cat = ExpenseCategory.all[index];
+                    if (index == allCategories.length) {
+                      return ActionChip(
+                        avatar: Icon(Icons.add_rounded,
+                            size: 16, color: context.brandText),
+                        label: Text(
+                          'Thêm mục',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: context.brandText,
+                          ),
+                        ),
+                        backgroundColor: context.softPrimaryBg,
+                        shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14)),
+                        onPressed: () async {
+                          final created =
+                              await showManageCategoriesSheet(context);
+                          if (created != null && mounted) {
+                            setState(() => _selectedCategory = created);
+                          }
+                        },
+                      );
+                    }
+                    final cat = allCategories[index];
                     final isSelected = cat.id == _selectedCategory.id;
 
                     return ChoiceChip(

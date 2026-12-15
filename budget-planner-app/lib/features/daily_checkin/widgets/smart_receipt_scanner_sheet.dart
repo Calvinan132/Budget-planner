@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:google_mlkit_text_recognition/google_mlkit_text_recognition.dart';
+import 'package:image_picker/image_picker.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_text_styles.dart';
 import '../../../core/constants/expense_categories.dart';
@@ -21,7 +23,10 @@ class SmartReceiptScannerSheet extends StatefulWidget {
 
 class _SmartReceiptScannerSheetState extends State<SmartReceiptScannerSheet> {
   final _textController = TextEditingController();
+  final _imagePicker = ImagePicker();
+  TextRecognizer? _textRecognizer;
   ParsedExpenseResult? _parsedResult;
+  bool _isScanning = false;
 
   @override
   void initState() {
@@ -33,7 +38,45 @@ class _SmartReceiptScannerSheetState extends State<SmartReceiptScannerSheet> {
   @override
   void dispose() {
     _textController.dispose();
+    _textRecognizer?.close();
     super.dispose();
+  }
+
+  Future<void> _scanReceiptFrom(ImageSource source) async {
+    if (_isScanning) return;
+    setState(() => _isScanning = true);
+    try {
+      final picked = await _imagePicker.pickImage(
+        source: source,
+        imageQuality: 85,
+      );
+      if (picked == null || !mounted) return;
+      _textRecognizer ??= TextRecognizer(script: TextRecognitionScript.latin);
+      final recognized = await _textRecognizer!.processImage(
+        InputImage.fromFilePath(picked.path),
+      );
+      if (!mounted) return;
+      final extracted = recognized.text.trim();
+      if (extracted.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Không nhận diện được chữ trên ảnh. Hãy thử chụp rõ hơn.'),
+          ),
+        );
+        return;
+      }
+      _textController.text = extracted;
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Không thể quét ảnh hóa đơn trên thiết bị này.'),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isScanning = false);
+    }
   }
 
   Future<void> _checkClipboard() async {
@@ -131,7 +174,7 @@ class _SmartReceiptScannerSheetState extends State<SmartReceiptScannerSheet> {
                         const SizedBox(width: 10),
                         Expanded(
                           child: Text(
-                            'Nhập nhanh từ SMS / Văn bản',
+                            'Quét hóa đơn / Nhập nhanh SMS',
                             overflow: TextOverflow.ellipsis,
                             style: AppTextStyles.headingMedium(color: context.textPrimary).copyWith(
                               fontSize: 17,
@@ -149,8 +192,54 @@ class _SmartReceiptScannerSheetState extends State<SmartReceiptScannerSheet> {
               ),
               const SizedBox(height: 12),
 
+              // Nút quét OCR từ Camera hoặc Thư viện ảnh
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: _isScanning
+                          ? null
+                          : () => _scanReceiptFrom(ImageSource.camera),
+                      icon: const Icon(Icons.camera_alt_rounded, size: 18),
+                      label: const Text('Chụp hóa đơn'),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: context.brandText,
+                        side: BorderSide(color: context.borderCol),
+                        padding: const EdgeInsets.symmetric(vertical: 11),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: _isScanning
+                          ? null
+                          : () => _scanReceiptFrom(ImageSource.gallery),
+                      icon: const Icon(Icons.photo_library_rounded, size: 18),
+                      label: const Text('Chọn ảnh'),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: context.brandText,
+                        side: BorderSide(color: context.borderCol),
+                        padding: const EdgeInsets.symmetric(vertical: 11),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              if (_isScanning) ...[
+                const SizedBox(height: 10),
+                const LinearProgressIndicator(color: AppColors.primary),
+              ],
+              const SizedBox(height: 12),
+
               Text(
-                'Dán tin nhắn SMS ngân hàng (VCB, TCB, MB, MoMo...) hoặc gõ tự nhiên (VD: "ăn trưa 45k", "đổ xăng 60k"):',
+                'Chụp hóa đơn, dán tin nhắn SMS ngân hàng (VCB, TCB, MB, MoMo...) hoặc gõ tự nhiên (VD: "ăn trưa 45k"):',
                 style: AppTextStyles.bodyMedium(color: AppColors.textSecondary).copyWith(
                   fontSize: 13,
                 ),

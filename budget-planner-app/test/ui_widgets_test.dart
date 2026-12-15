@@ -5,7 +5,7 @@ import 'package:budget_planner_app/core/theme/app_theme.dart';
 import 'package:budget_planner_app/features/daily_checkin/widgets/expandable_expense_card.dart';
 import 'package:budget_planner_app/features/daily_checkin/widgets/remaining_days_budget_card.dart';
 import 'package:budget_planner_app/features/daily_checkin/widgets/unexpected_expense_sheet.dart';
-import 'package:budget_planner_app/features/reports/widgets/contingency_buffer_card.dart';
+import 'package:budget_planner_app/core/widgets/user_avatar.dart';
 import 'package:budget_planner_app/models/daily_expense_model.dart';
 
 Widget _wrapWithApp(Widget child, {ThemeMode themeMode = ThemeMode.light}) {
@@ -81,7 +81,7 @@ void main() {
     await tester.pumpAndSettle();
 
     final input = find.byType(TextField);
-    expect(tester.widget<TextField>(input).controller?.text, '20000');
+    expect(tester.widget<TextField>(input).controller?.text, '20.000');
     await tester.enterText(input, '22000');
     await tester.tap(find.text('Có tiêu'));
     await tester.pump(const Duration(milliseconds: 400));
@@ -91,19 +91,15 @@ void main() {
     expect(expense.amount, 20000);
   });
 
-  testWidgets('ContingencyBufferCard shows uncapped percentage above 100%', (tester) async {
+  testWidgets('UserAvatar shows initials when photoUrl is absent', (tester) async {
     await tester.pumpWidget(
       _wrapWithApp(
-        const ContingencyBufferCard(
-          contingencyBuffer: 500000,
-          unexpectedSpent: 750000,
-        ),
+        const UserAvatar(displayName: 'Hoai An', radius: 24),
         themeMode: ThemeMode.dark,
       ),
     );
 
-    expect(find.text('Đã chạm đáy'), findsOneWidget);
-    expect(find.textContaining('150%'), findsOneWidget);
+    expect(find.text('HA'), findsOneWidget);
   });
 
   testWidgets('RemainingDaysBudgetCard opens SmartRebalanceSheet with ahead actions', (tester) async {

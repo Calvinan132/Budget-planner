@@ -4,6 +4,7 @@ export interface DailyRoutine {
   id: string;
   name: string;
   amount: number;
+  category?: string;
 }
 
 export interface WeeklyRoutine {
@@ -11,12 +12,14 @@ export interface WeeklyRoutine {
   name: string;
   amount: number;
   frequencyPerWeek: number;
+  category?: string;
 }
 
 export interface MonthlyFixed {
   id: string;
   name: string;
   amount: number;
+  category?: string;
 }
 
 export interface MonthlyPlan {
@@ -43,6 +46,7 @@ const dailyRoutineSchema = z.object({
   id: z.string().optional(),
   name: z.string().min(1, 'Routine name is required'),
   amount: z.number().min(0, 'Amount must be non-negative'),
+  category: z.string().max(64).optional(),
 });
 
 const weeklyRoutineSchema = z.object({
@@ -50,12 +54,14 @@ const weeklyRoutineSchema = z.object({
   name: z.string().min(1, 'Routine name is required'),
   amount: z.number().min(0, 'Amount must be non-negative'),
   frequencyPerWeek: z.number().min(1, 'Frequency per week must be at least 1').max(7, 'Frequency per week cannot exceed 7'),
+  category: z.string().max(64).optional(),
 });
 
 const monthlyFixedSchema = z.object({
   id: z.string().optional(),
   name: z.string().min(1, 'Expense name is required'),
   amount: z.number().min(0, 'Amount must be non-negative'),
+  category: z.string().max(64).optional(),
 });
 
 export const createPlanSchema = z.object({

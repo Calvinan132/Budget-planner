@@ -58,11 +58,16 @@ class DailyCheckInService {
           const <dynamic>[])) {
         final m = Map<String, dynamic>.from(e as Map);
         final reason = (m['reason'] ?? 'Phát sinh') as String;
+        final rawCat = (m['category'] as String?)?.trim() ?? '';
+        final resolvedCat =
+            (rawCat.isEmpty || rawCat == 'general' || rawCat == 'unexpected')
+                ? ExpenseCategory.detect(reason).id
+                : rawCat;
         expenses.add(DailyExpenseModel(
           id: (m['id'] ?? '') as String,
           name: reason,
           amount: (m['amount'] as num?)?.toDouble() ?? 0.0,
-          category: ExpenseCategory.detect(reason).id,
+          category: resolvedCat,
           status: 'completed',
           date: logDate,
           isUnexpected: true,

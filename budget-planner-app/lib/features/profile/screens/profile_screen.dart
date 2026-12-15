@@ -8,6 +8,7 @@ import '../../../core/services/notification_service.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/theme_provider.dart';
 import '../../../core/widgets/app_drawer.dart';
+import '../../../core/widgets/manage_categories_sheet.dart';
 import '../../../core/widgets/user_avatar.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../../auth/screens/username_settings_dialog.dart';
@@ -212,6 +213,14 @@ class ProfileScreen extends ConsumerWidget {
                   title: 'Thông báo FCM',
                   subtitle: 'Nhắc nhở điểm danh hàng ngày',
                   onTap: () => _showFcmDialog(context, ref),
+                ),
+                _buildDivider(context),
+                _buildListTile(
+                  context,
+                  icon: Icons.category_outlined,
+                  title: 'Mục chi tiêu',
+                  subtitle: 'Tạo hoặc quản lý danh mục chi tiêu riêng',
+                  onTap: () => showManageCategoriesSheet(context),
                 ),
                 _buildDivider(context),
                 _buildListTile(

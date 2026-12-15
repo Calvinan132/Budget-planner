@@ -1,6 +1,7 @@
+import 'package:currency_text_input_formatter/currency_text_input_formatter.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:month_picker_dialog/month_picker_dialog.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_text_styles.dart';
 import '../../../core/theme/app_theme.dart';
@@ -35,12 +36,11 @@ class _HistoryTimelineScreenState extends ConsumerState<HistoryTimelineScreen> {
 
   Future<void> _pickMonth() async {
     final now = AppTimeService.current.now;
-    final picked = await showDatePicker(
+    final picked = await showMonthPicker(
       context: context,
       initialDate: _selectedMonth,
       firstDate: DateTime(2020),
       lastDate: now,
-      initialDatePickerMode: DatePickerMode.year,
     );
     if (picked != null && mounted) {
       setState(() {
@@ -469,12 +469,18 @@ class _EditHistoryAmountDialogState extends State<_EditHistoryAmountDialog> {
   bool _saving = false;
   String? _error;
 
+  late final String _initialFormatted;
+
   @override
   void initState() {
     super.initState();
-    final initial = widget.expense.displayAmount.toStringAsFixed(0);
-    _amount = TextEditingController(text: initial)
-      ..selection = TextSelection(baseOffset: 0, extentOffset: initial.length);
+    _initialFormatted = CurrencyFormatter.formatVND(
+      widget.expense.displayAmount,
+      showSymbol: false,
+    );
+    _amount = TextEditingController(text: _initialFormatted)
+      ..selection =
+          TextSelection(baseOffset: 0, extentOffset: _initialFormatted.length);
   }
 
   @override
@@ -486,9 +492,9 @@ class _EditHistoryAmountDialogState extends State<_EditHistoryAmountDialog> {
   Future<void> _save() async {
     if (_saving) return;
     final original = widget.expense.displayAmount;
-    final amount = _amount.text == original.toStringAsFixed(0)
+    final amount = _amount.text == _initialFormatted
         ? original
-        : double.tryParse(_amount.text);
+        : double.tryParse(_amount.text.replaceAll(RegExp(r'[^\d]'), ''));
     if (amount == null || !amount.isFinite || amount < 0) {
       setState(() => _error = 'Nhập số tiền hợp lệ.');
       return;
@@ -535,7 +541,13 @@ class _EditHistoryAmountDialogState extends State<_EditHistoryAmountDialog> {
               autofocus: true,
               keyboardType: TextInputType.number,
               textInputAction: TextInputAction.done,
-              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+              inputFormatters: [
+                CurrencyTextInputFormatter.currency(
+                  locale: 'vi_VN',
+                  symbol: '',
+                  decimalDigits: 0,
+                ),
+              ],
               onSubmitted: (_) => _save(),
               onChanged: (_) {
                 if (_error != null) setState(() => _error = null);

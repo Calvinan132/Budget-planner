@@ -9,6 +9,7 @@ export interface DailyCheckInItem {
   name: string;
   amount: number;
   actualAmount?: number;
+  category?: string;
   type: ItemType;
   status: ItemStatus;
 }
@@ -17,6 +18,7 @@ export interface UnexpectedExpense {
   id: string;
   amount: number;
   reason: string;
+  category?: string;
   createdAt: string;
 }
 
@@ -46,6 +48,7 @@ export const checkInStatusSchema = z.object({
 export const unexpectedExpenseSchema = z.object({
   amount: z.number().positive('Amount must be greater than 0'),
   reason: z.string().min(1, 'Reason for unexpected expense is required'),
+  category: z.string().max(64).optional(),
 });
 
 export type CheckInStatusDTO = z.infer<typeof checkInStatusSchema>;

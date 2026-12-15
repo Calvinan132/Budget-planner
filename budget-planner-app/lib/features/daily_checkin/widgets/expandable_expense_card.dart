@@ -1,5 +1,7 @@
+import 'package:currency_text_input_formatter/currency_text_input_formatter.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_slidable/flutter_slidable.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_text_styles.dart';
 import '../../../core/theme/app_theme.dart';
@@ -32,7 +34,8 @@ class _ExpandableExpenseCardState extends State<ExpandableExpenseCard> {
   bool _isDismissing = false;
   String? _amountError;
 
-  String get _initialAmount => widget.expense.displayAmount.toStringAsFixed(0);
+  String get _initialAmount =>
+      CurrencyFormatter.formatVND(widget.expense.displayAmount, showSymbol: false);
 
   @override
   void initState() {
@@ -63,9 +66,10 @@ class _ExpandableExpenseCardState extends State<ExpandableExpenseCard> {
     double? actualAmount;
     if (status == 'completed') {
       final input = _amountController.text;
+      final digitsOnly = input.replaceAll(RegExp(r'[^\d]'), '');
       actualAmount = input == _initialAmount
           ? widget.expense.displayAmount
-          : double.tryParse(input);
+          : (digitsOnly.isEmpty ? null : double.tryParse(digitsOnly));
       if (actualAmount == null || !actualAmount.isFinite || actualAmount < 0) {
         setState(() => _amountError = 'Nhập số tiền hợp lệ.');
         return;
@@ -155,7 +159,7 @@ class _ExpandableExpenseCardState extends State<ExpandableExpenseCard> {
   Widget _buildCard(BuildContext context, String status, bool isDone) {
     final cat = widget.expense.categoryInfo;
 
-    return AnimatedContainer(
+    final card = AnimatedContainer(
       duration: const Duration(milliseconds: 200),
       margin: const EdgeInsets.only(bottom: 12.0),
       decoration: BoxDecoration(
@@ -361,7 +365,11 @@ class _ExpandableExpenseCardState extends State<ExpandableExpenseCard> {
                         controller: _amountController,
                         keyboardType: TextInputType.number,
                         inputFormatters: [
-                          FilteringTextInputFormatter.digitsOnly
+                          CurrencyTextInputFormatter.currency(
+                            locale: 'vi_VN',
+                            symbol: '',
+                            decimalDigits: 0,
+                          ),
                         ],
                         onChanged: (_) {
                           if (_amountError != null) {
@@ -457,6 +465,49 @@ class _ExpandableExpenseCardState extends State<ExpandableExpenseCard> {
           ),
         ),
       ),
+    );
+
+    if (widget.expense.isUnexpected) {
+      return card;
+    }
+
+    return Slidable(
+      key: ValueKey('slidable_${widget.expense.id}'),
+      startActionPane: ActionPane(
+        motion: const DrawerMotion(),
+        extentRatio: 0.28,
+        children: [
+          SlidableAction(
+            onPressed: (_) =>
+                _handleAction(status == 'completed' ? 'pending' : 'completed'),
+            backgroundColor: AppColors.primaryDark,
+            foregroundColor: Colors.white,
+            icon: status == 'completed'
+                ? Icons.undo_rounded
+                : Icons.check_rounded,
+            label: status == 'completed' ? 'Hoàn tác' : 'Đã tiêu',
+            borderRadius: BorderRadius.circular(18),
+          ),
+        ],
+      ),
+      endActionPane: ActionPane(
+        motion: const DrawerMotion(),
+        extentRatio: 0.30,
+        children: [
+          SlidableAction(
+            onPressed: (_) =>
+                _handleAction(status == 'skipped' ? 'pending' : 'skipped'),
+            backgroundColor: AppColors.successGreen,
+            foregroundColor: Colors.white,
+            icon: status == 'skipped'
+                ? Icons.undo_rounded
+                : Icons.savings_rounded,
+            label: status == 'skipped' ? 'Hoàn tác' : 'Không tiêu',
+            borderRadius: BorderRadius.circular(18),
+          ),
+        ],
+      ),
+      child: card,
     );
   }
 }

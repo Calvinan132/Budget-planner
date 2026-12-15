@@ -278,7 +278,7 @@ void main() {
     await tester.tap(find.byTooltip('Sửa số tiền'));
     await tester.pumpAndSettle();
     final input = find.byType(TextField);
-    expect(tester.widget<TextField>(input).controller?.text, '22000');
+    expect(tester.widget<TextField>(input).controller?.text, '22.000');
     await tester.enterText(input, '25000');
     await tester.tap(find.text('Lưu'));
     await tester.pumpAndSettle();
@@ -364,7 +364,7 @@ void main() {
     expect(find.text('Đang nuôi'), findsOneWidget);
   });
 
-  testWidgets('MonthlyReportScreen renders report, category breakdown, and buffer in Dark Mode', (tester) async {
+  testWidgets('MonthlyReportScreen renders remaining balance, filters, and zoomable chart in Dark Mode', (tester) async {
     await tester.binding.setSurfaceSize(const Size(430, 932));
     addTearDown(() => tester.binding.setSurfaceSize(null));
 
@@ -384,10 +384,18 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Báo cáo cuối tháng'), findsOneWidget);
-    expect(find.text('Tiết kiệm / Trong tầm kiểm soát'), findsOneWidget);
-    expect(find.text('Phân bổ chi tiêu theo danh mục'), findsOneWidget);
-    expect(find.text('Nhật ký hành vi'), findsOneWidget);
-    expect(find.text('Bỏ qua 3× Cà phê'), findsOneWidget);
+    expect(find.text('Thống kê'), findsOneWidget);
+    expect(find.byIcon(Icons.history_rounded), findsOneWidget);
+    expect(find.text('Mục chi tiêu'), findsOneWidget);
+    expect(find.text('Loại biểu đồ'), findsOneWidget);
+    expect(find.text('Tuần'), findsOneWidget);
+    expect(find.text('Tháng'), findsOneWidget);
+    expect(find.text('Năm'), findsOneWidget);
+    expect(find.byIcon(Icons.open_in_full_rounded), findsOneWidget);
+
+    // Mở chế độ phóng to toàn màn hình
+    await tester.tap(find.byIcon(Icons.open_in_full_rounded));
+    await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.zoom_out_map_rounded), findsOneWidget);
   });
 }

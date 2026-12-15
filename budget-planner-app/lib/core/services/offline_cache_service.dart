@@ -14,6 +14,7 @@ class OfflineCacheService {
   static const String _keyPendingActions = 'offline_pending_actions';
   static const String _keyCacheOwnerUid = 'offline_cache_owner_uid';
   static const savingsGoalsKey = 'budget_planner_savings_goals_v1';
+  static const customCategoriesKey = 'budget_planner_custom_categories_v1';
   static const List<String> _financialCacheKeys = [
     _keyDailyExpenses,
     _keyDailyDate,
@@ -198,7 +199,11 @@ class OfflineCacheService {
     _sessionGeneration++;
     final clear = _queueLock.then((_) async {
       final prefs = await SharedPreferences.getInstance();
-      for (final cacheKey in [..._financialCacheKeys, _keyCacheOwnerUid]) {
+      for (final cacheKey in [
+        ..._financialCacheKeys,
+        _keyCacheOwnerUid,
+        customCategoriesKey,
+      ]) {
         await prefs.remove(cacheKey);
       }
     });

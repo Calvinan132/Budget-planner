@@ -1,9 +1,13 @@
+import 'package:currency_text_input_formatter/currency_text_input_formatter.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_text_styles.dart';
+import '../../../core/constants/expense_categories.dart';
+import '../../../core/services/custom_categories_controller.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/currency_formatter.dart';
+import '../../../core/widgets/manage_categories_sheet.dart';
 import '../../../models/budget_plan_model.dart';
 import '../../auth/controllers/auth_controller.dart';
 import '../../daily_checkin/controllers/daily_checkin_controller.dart';
@@ -46,7 +50,12 @@ class _MasterPlanInputScreenState extends ConsumerState<MasterPlanInputScreen> {
   void _populateFromPlan(BudgetPlanModel targetPlan) {
     _editingPlan = targetPlan;
     _dailyRoutines = targetPlan.dailyRoutines
-        .map((e) => RoutineItem(id: e.id, name: e.name, amount: e.amount))
+        .map((e) => RoutineItem(
+              id: e.id,
+              name: e.name,
+              amount: e.amount,
+              category: e.category,
+            ))
         .toList();
     _weeklyRoutines = targetPlan.weeklyRoutines
         .map((e) => RoutineItem(
@@ -54,16 +63,23 @@ class _MasterPlanInputScreenState extends ConsumerState<MasterPlanInputScreen> {
               name: e.name,
               amount: e.amount,
               frequencyPerWeek: e.frequencyPerWeek,
+              category: e.category,
             ))
         .toList();
     _monthlyFixed = targetPlan.monthlyFixed
-        .map((e) => RoutineItem(id: e.id, name: e.name, amount: e.amount))
+        .map((e) => RoutineItem(
+              id: e.id,
+              name: e.name,
+              amount: e.amount,
+              category: e.category,
+            ))
         .toList();
     _initialBudget = targetPlan.initialBudget > 0
         ? targetPlan.initialBudget
         : targetPlan.totalPlanned;
     if (_initialBudget > 0) {
-      _initialBudgetController.text = _initialBudget.toStringAsFixed(0);
+      _initialBudgetController.text =
+          CurrencyFormatter.formatVND(_initialBudget, showSymbol: false);
     }
   }
 
@@ -204,6 +220,7 @@ class _MasterPlanInputScreenState extends ConsumerState<MasterPlanInputScreen> {
   @override
   Widget build(BuildContext context) {
     final user = ref.watch(authControllerProvider).user;
+    ref.watch(customCategoriesProvider);
     final planState = ref.watch(budgetPlanControllerProvider);
     final appTime = ref.watch(appTimeProvider);
     final activeDays = appTime.remainingDays;
@@ -334,6 +351,13 @@ class _MasterPlanInputScreenState extends ConsumerState<MasterPlanInputScreen> {
                         TextFormField(
                           controller: _initialBudgetController,
                           keyboardType: TextInputType.number,
+                          inputFormatters: [
+                            CurrencyTextInputFormatter.currency(
+                              locale: 'vi_VN',
+                              symbol: '',
+                              decimalDigits: 0,
+                            ),
+                          ],
                           style: AppTextStyles.headingMedium(color: AppColors.primaryDark).copyWith(
                             fontSize: 20,
                             fontWeight: FontWeight.w700,
@@ -684,6 +708,71 @@ class _MasterPlanInputScreenState extends ConsumerState<MasterPlanInputScreen> {
                         },
                       ),
                     ],
+                  ),
+
+                  const SizedBox(height: 6),
+
+                  // Category selector pill for this routine item
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Builder(
+                      builder: (context) {
+                        final resolvedCat = item.category != null &&
+                                item.category!.isNotEmpty
+                            ? ExpenseCategory.fromId(item.category)
+                            : ExpenseCategory.detect(item.name);
+                        return InkWell(
+                          borderRadius: BorderRadius.circular(10),
+                          onTap: () async {
+                            final picked = await showCategoryPickerSheet(
+                              context,
+                              selectedId: resolvedCat.id,
+                            );
+                            if (picked != null && mounted) {
+                              setState(() {
+                                _userHasModified = true;
+                                item.category = picked.id;
+                              });
+                            }
+                          },
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: resolvedCat.backgroundColor,
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  resolvedCat.icon,
+                                  size: 13,
+                                  color: resolvedCat.color,
+                                ),
+                                const SizedBox(width: 5),
+                                Text(
+                                  resolvedCat.name,
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: resolvedCat.color,
+                                  ),
+                                ),
+                                const SizedBox(width: 2),
+                                Icon(
+                                  Icons.arrow_drop_down_rounded,
+                                  size: 16,
+                                  color: resolvedCat.color,
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    ),
                   ),
 
                   // Frequency counter for weekly items matching Stitch AI Image 5

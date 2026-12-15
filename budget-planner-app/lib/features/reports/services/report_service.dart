@@ -28,8 +28,42 @@ class ReportService {
       ApiEndpoints.historyReport,
       queryParameters: {'month': month, 'year': year},
     );
+    return _parseHistoryLogs(response.data['data']);
+  }
 
-    final dynamic data = response.data['data'];
+  /// Lấy danh sách chi tiêu trong một khoảng ngày [start, end] (hỗ trợ Tuần/Tháng/Năm).
+  Future<List<DailyExpenseModel>> getHistoryByDateRange(
+    DateTime start,
+    DateTime end,
+  ) async {
+    final startStr = _toIsoDate(start);
+    final endStr = _toIsoDate(end);
+    final sameMonth = start.year == end.year && start.month == end.month;
+
+    if (sameMonth) {
+      return getHistoryTimeline(start.month, start.year);
+    }
+
+    final response = await _dioClient.dio.get(
+      ApiEndpoints.historyReport,
+      queryParameters: {
+        'startDate': startStr,
+        'endDate': endStr,
+        'month': end.month,
+        'year': end.year,
+      },
+    );
+    return _parseHistoryLogs(response.data['data']);
+  }
+
+  String _toIsoDate(DateTime date) {
+    final y = date.year.toString().padLeft(4, '0');
+    final m = date.month.toString().padLeft(2, '0');
+    final d = date.day.toString().padLeft(2, '0');
+    return '$y-$m-$d';
+  }
+
+  List<DailyExpenseModel> _parseHistoryLogs(dynamic data) {
     final List<dynamic> logs = data is Map && data['logs'] is List
         ? data['logs'] as List<dynamic>
         : (data is List ? data : const <dynamic>[]);

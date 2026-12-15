@@ -28,4 +28,7 @@ class ApiEndpoints {
 
   // Savings Goals
   static const String goals = '/goals';
+
+  // Custom Expense Categories
+  static const String categories = '/categories';
 }

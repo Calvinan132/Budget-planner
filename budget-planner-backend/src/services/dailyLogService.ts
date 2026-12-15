@@ -127,6 +127,7 @@ export class DailyLogService {
           routineId: routine.id,
           name: routine.name,
           amount: routine.amount,
+          ...(routine.category ? { category: routine.category } : {}),
           type: 'daily',
           status: 'pending',
         });
@@ -138,6 +139,7 @@ export class DailyLogService {
           routineId: routine.id,
           name: routine.name,
           amount: routine.amount,
+          ...(routine.category ? { category: routine.category } : {}),
           type: 'weekly',
           status: 'pending',
         });
@@ -229,6 +231,7 @@ export class DailyLogService {
       id: uuidv4(),
       amount: dto.amount,
       reason: dto.reason,
+      ...(dto.category ? { category: dto.category } : {}),
       createdAt: new Date().toISOString(),
     };
 
@@ -348,6 +351,7 @@ export class DailyLogService {
           ...oldExpense,
           amount: dto.amount,
           reason: dto.reason,
+          ...(dto.category ? { category: dto.category } : {}),
         };
         dailyLog.unexpectedExpenses[expIndex] = updatedExpense;
         dailyLog.updatedAt = new Date().toISOString();

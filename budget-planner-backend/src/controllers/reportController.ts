@@ -27,7 +27,13 @@ export class ReportController {
       const userId = req.financialDataId!;
       const query = req.query as unknown as ReportQueryDTO;
 
-      const history = await ReportService.getDailyHistory(userId, query.month, query.year);
+      const history = await ReportService.getDailyHistory(
+        userId,
+        query.month,
+        query.year,
+        query.startDate,
+        query.endDate,
+      );
 
       res.status(HTTP_STATUS.OK).json({
         success: true,

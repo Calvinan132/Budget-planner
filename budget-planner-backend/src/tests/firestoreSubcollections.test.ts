@@ -61,4 +61,12 @@ test('ReportService queries only the target month range inside the user ledger s
     ['date', '>=', '2026-12-01'],
     ['date', '<=', '2026-12-31'],
   ]);
+
+  const yearHistory = await ReportService.getDailyHistory(uid, 12, 2026, '2026-01-01', '2026-12-31');
+  assert.equal(yearHistory.startDate, '2026-01-01');
+  assert.equal(yearHistory.endDate, '2026-12-31');
+  assert.deepEqual(queries[1]!.filters, [
+    ['date', '>=', '2026-01-01'],
+    ['date', '<=', '2026-12-31'],
+  ]);
 });

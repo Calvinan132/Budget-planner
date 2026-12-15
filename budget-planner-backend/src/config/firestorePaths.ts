@@ -64,3 +64,7 @@ export function savingsGoalsCollection(dataId: string): CollectionReference {
 export function savingsGoalsDocRef(dataId: string): DocumentReference {
   return savingsGoalsCollection(dataId).doc('current');
 }
+
+export function customCategoriesDocRef(uid: string): DocumentReference {
+  return userDocRef(uid).collection('custom_categories').doc('current');
+}

@@ -5,12 +5,14 @@ class RoutineItem {
   String name;
   double amount;
   int frequencyPerWeek; // Only for weekly items (e.g. 1, 2)
+  String? category;
 
   RoutineItem({
     required this.id,
     required this.name,
     required this.amount,
     this.frequencyPerWeek = 1,
+    this.category,
   });
 
   factory RoutineItem.fromJson(Map<String, dynamic> json) {
@@ -19,6 +21,7 @@ class RoutineItem {
       name: json['name'] ?? '',
       amount: (json['amount'] as num?)?.toDouble() ?? 0.0,
       frequencyPerWeek: (json['frequencyPerWeek'] as num?)?.toInt() ?? 1,
+      category: json['category'] as String?,
     );
   }
 
@@ -28,6 +31,7 @@ class RoutineItem {
       'name': name,
       'amount': amount,
       'frequencyPerWeek': frequencyPerWeek,
+      if (category != null && category!.isNotEmpty) 'category': category,
     };
   }
 }
