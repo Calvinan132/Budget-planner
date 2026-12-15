@@ -21,11 +21,12 @@ class BudgetPlanState {
 
   BudgetPlanState copyWith({
     BudgetPlanModel? plan,
+    bool clearPlan = false,
     bool? isLoading,
     String? errorMessage,
   }) {
     return BudgetPlanState(
-      plan: plan ?? this.plan,
+      plan: clearPlan ? null : (plan ?? this.plan),
       isLoading: isLoading ?? this.isLoading,
       errorMessage: errorMessage,
     );
@@ -43,8 +44,14 @@ class BudgetPlanController extends StateNotifier<BudgetPlanState> {
     state = state.copyWith(isLoading: true);
     try {
       final plan = await _service.getCurrentPlan();
-      state = state.copyWith(plan: plan, isLoading: false);
+      if (!mounted) return;
+      state = state.copyWith(
+        plan: plan,
+        clearPlan: plan == null,
+        isLoading: false,
+      );
     } catch (e) {
+      if (!mounted) return;
       state = state.copyWith(isLoading: false, errorMessage: e.toString());
     }
   }
@@ -53,9 +60,11 @@ class BudgetPlanController extends StateNotifier<BudgetPlanState> {
     state = state.copyWith(isLoading: true);
     try {
       final savedPlan = await _service.createPlan(plan);
+      if (!mounted) return true;
       state = state.copyWith(plan: savedPlan, isLoading: false);
       return true;
     } catch (e) {
+      if (!mounted) return false;
       state = state.copyWith(isLoading: false, errorMessage: e.toString());
       return false;
     }
@@ -66,9 +75,11 @@ class BudgetPlanController extends StateNotifier<BudgetPlanState> {
     state = state.copyWith(isLoading: true);
     try {
       final updated = await _service.updateCurrentPlan(plan);
+      if (!mounted) return true;
       state = state.copyWith(plan: updated, isLoading: false);
       return true;
     } catch (e) {
+      if (!mounted) return false;
       state = state.copyWith(isLoading: false, errorMessage: e.toString());
       return false;
     }

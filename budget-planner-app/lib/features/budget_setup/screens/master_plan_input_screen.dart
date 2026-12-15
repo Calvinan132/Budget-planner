@@ -67,6 +67,14 @@ class _MasterPlanInputScreenState extends ConsumerState<MasterPlanInputScreen> {
     }
   }
 
+  bool _belongsToCurrentUser(BudgetPlanModel plan, String? uid) {
+    final planId = plan.id;
+    if (uid == null || uid.isEmpty || planId == null || planId.isEmpty) {
+      return true;
+    }
+    return planId.startsWith('${uid}_') || planId.startsWith('$uid~');
+  }
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -76,8 +84,9 @@ class _MasterPlanInputScreenState extends ConsumerState<MasterPlanInputScreen> {
         _hasPopulatedFromPlan = true;
         _populateFromPlan(args);
       } else {
+        final uid = ref.read(authControllerProvider).user?.uid;
         final existingPlan = ref.read(budgetPlanControllerProvider).plan;
-        if (existingPlan != null) {
+        if (existingPlan != null && _belongsToCurrentUser(existingPlan, uid)) {
           _hasPopulatedFromPlan = true;
           _populateFromPlan(existingPlan);
         }
@@ -207,7 +216,8 @@ class _MasterPlanInputScreenState extends ConsumerState<MasterPlanInputScreen> {
 
     if (!_hasPopulatedFromPlan && !_userHasModified) {
       final currentPlan = planState.plan;
-      if (currentPlan != null) {
+      if (currentPlan != null &&
+          _belongsToCurrentUser(currentPlan, user?.uid)) {
         _hasPopulatedFromPlan = true;
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted) {

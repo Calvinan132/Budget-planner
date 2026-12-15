@@ -5,9 +5,7 @@ import { AppError } from '../middlewares/errorHandler';
 import { HTTP_STATUS } from '../constants/statusCodes';
 import { MESSAGES } from '../constants/messages';
 import { inMemoryDb } from '../config/inMemoryDb';
-import { db } from '../config/firebase';
-
-const PLANS_COLLECTION = 'monthly_plans';
+import { planDocRef } from '../config/firestorePaths';
 
 export class PlanService {
   public static getPlanDocId(userId: string, year: number, month: number): string {
@@ -60,8 +58,9 @@ export class PlanService {
     const docId = this.getPlanDocId(userId, year, month);
 
     // 1. Check existing in Firestore / inMemoryDb
+    const ref = planDocRef(userId, year, month);
     try {
-      const docSnap = await db.collection(PLANS_COLLECTION).doc(docId).get();
+      const docSnap = await ref.get();
       if (docSnap.exists || inMemoryDb.plans[docId]) {
         throw new AppError(MESSAGES.PLAN.ALREADY_EXISTS, HTTP_STATUS.CONFLICT);
       }
@@ -131,7 +130,7 @@ export class PlanService {
 
     inMemoryDb.plans[docId] = newPlan;
     try {
-      await db.collection(PLANS_COLLECTION).doc(docId).set(newPlan);
+      await ref.set(newPlan);
     } catch (err) {
       console.warn('[PlanService] Firestore set failed, fallback inMemoryDb:', err);
     }
@@ -188,7 +187,7 @@ export class PlanService {
 
     // Gọi Firestore cho real users
     try {
-      const docSnap = await db.collection(PLANS_COLLECTION).doc(docId).get();
+      const docSnap = await planDocRef(userId, targetYear, targetMonth).get();
       if (docSnap.exists) {
         const plan = docSnap.data() as MonthlyPlan;
         inMemoryDb.plans[docId] = plan;
@@ -277,7 +276,7 @@ export class PlanService {
     const docId = currentPlan.id;
     inMemoryDb.plans[docId] = updatedPlan;
     try {
-      await db.collection(PLANS_COLLECTION).doc(docId).set(updatedPlan, { merge: true });
+      await planDocRef(userId, targetYear, targetMonth).set(updatedPlan, { merge: true });
     } catch (err) {
       console.warn('[PlanService] Firestore update failed, fallback to inMemoryDb:', err);
     }

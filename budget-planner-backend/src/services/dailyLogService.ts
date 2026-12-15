@@ -9,9 +9,7 @@ import { PlanService } from './planService';
 import { env } from '../config/env';
 import { inMemoryDb } from '../config/inMemoryDb';
 import { db } from '../config/firebase';
-
-const DAILY_LOGS_COLLECTION = 'daily_logs';
-const PLANS_COLLECTION = 'monthly_plans';
+import { dailyLogDocRef, planDocRef } from '../config/firestorePaths';
 
 function applyCheckIn(log: DailyLog | undefined, dto: CheckInStatusDTO, day: number) {
   if (!log) {
@@ -102,7 +100,7 @@ export class DailyLogService {
 
     // 1. Try reading from Firestore for real users
     try {
-      const logDoc = await db.collection(DAILY_LOGS_COLLECTION).doc(docId).get();
+      const logDoc = await dailyLogDocRef(userId, dateStr).get();
       if (logDoc.exists) {
         const log = logDoc.data() as DailyLog;
         inMemoryDb.dailyLogs[docId] = log;
@@ -159,7 +157,7 @@ export class DailyLogService {
 
     inMemoryDb.dailyLogs[docId] = newLog;
     try {
-      await db.collection(DAILY_LOGS_COLLECTION).doc(docId).set(newLog);
+      await dailyLogDocRef(userId, dateStr).set(newLog);
     } catch (err) {
       console.warn('[DailyLogService] Firestore create today log failed, stored in inMemoryDb:', err);
     }
@@ -177,8 +175,8 @@ export class DailyLogService {
     const dt = DateTime.fromISO(dateStr);
     const planDocId = PlanService.getPlanDocId(userId, dt.year, dt.month);
 
-    const logRef = db.collection(DAILY_LOGS_COLLECTION).doc(logDocId);
-    const planRef = db.collection(PLANS_COLLECTION).doc(planDocId);
+    const logRef = dailyLogDocRef(userId, dateStr);
+    const planRef = planDocRef(userId, dt.year, dt.month);
 
     // An offline-generated item can arrive before the server has created this day's log.
     if (dto.itemId.startsWith('daily_')) await this.getTodayLog(userId, dateStr);
@@ -234,8 +232,8 @@ export class DailyLogService {
       createdAt: new Date().toISOString(),
     };
 
-    const logRef = db.collection(DAILY_LOGS_COLLECTION).doc(logDocId);
-    const planRef = db.collection(PLANS_COLLECTION).doc(planDocId);
+    const logRef = dailyLogDocRef(userId, dateStr);
+    const planRef = planDocRef(userId, dt.year, dt.month);
 
     try {
       return await db.runTransaction(async (transaction) => {
@@ -324,8 +322,8 @@ export class DailyLogService {
     const dt = DateTime.fromISO(dateStr);
     const planDocId = PlanService.getPlanDocId(userId, dt.year, dt.month);
 
-    const logRef = db.collection(DAILY_LOGS_COLLECTION).doc(logDocId);
-    const planRef = db.collection(PLANS_COLLECTION).doc(planDocId);
+    const logRef = dailyLogDocRef(userId, dateStr);
+    const planRef = planDocRef(userId, dt.year, dt.month);
 
     try {
       return await db.runTransaction(async (transaction) => {
@@ -420,8 +418,8 @@ export class DailyLogService {
     const dt = DateTime.fromISO(dateStr);
     const planDocId = PlanService.getPlanDocId(userId, dt.year, dt.month);
 
-    const logRef = db.collection(DAILY_LOGS_COLLECTION).doc(logDocId);
-    const planRef = db.collection(PLANS_COLLECTION).doc(planDocId);
+    const logRef = dailyLogDocRef(userId, dateStr);
+    const planRef = planDocRef(userId, dt.year, dt.month);
 
     try {
       return await db.runTransaction(async (transaction) => {

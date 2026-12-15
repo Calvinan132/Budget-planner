@@ -1,5 +1,12 @@
 import { randomUUID } from 'node:crypto';
+import type { CollectionReference } from 'firebase-admin/firestore';
 import { db } from '../config/firebase';
+import {
+  dailyLogsCollection,
+  plansCollection,
+  savingsGoalsDocRef,
+  userLedgerRef,
+} from '../config/firestorePaths';
 import { inMemoryDb } from '../config/inMemoryDb';
 import { HTTP_STATUS } from '../constants/statusCodes';
 import { AppError } from '../middlewares/errorHandler';
@@ -34,8 +41,8 @@ export async function readFinancialDataState(uid: string): Promise<ResetState> {
     { version: initialDataVersion, previousVersion: '', pending: false };
 }
 
-async function removeBudgetDocuments(collection: string, dataId: string): Promise<void> {
-  const query = db.collection(collection).where('userId', '==', dataId).limit(400);
+async function removeCollectionDocuments(collection: CollectionReference): Promise<void> {
+  const query = collection.limit(400);
   while (true) {
     const page = await query.get();
     if (page.empty) return;
@@ -74,11 +81,12 @@ async function finishReset(uid: string, reset: ResetState): Promise<string> {
   const ref = resetDocument(uid);
   const oldDataId = financialDataId(uid, reset.previousVersion);
 
-  // Once the revision changes, unfinished requests can only affect the old data ID.
+  // Once the revision changes, unfinished requests can only affect the old ledger.
   try {
-    await removeBudgetDocuments('monthly_plans', oldDataId);
-    await removeBudgetDocuments('daily_logs', oldDataId);
-    await db.collection('savings_goals').doc(oldDataId).delete();
+    await removeCollectionDocuments(plansCollection(oldDataId));
+    await removeCollectionDocuments(dailyLogsCollection(oldDataId));
+    await savingsGoalsDocRef(oldDataId).delete();
+    await userLedgerRef(oldDataId).delete();
 
     for (const [key, plan] of Object.entries(inMemoryDb.plans)) {
       if (plan.userId === oldDataId) delete inMemoryDb.plans[key];

@@ -7,9 +7,9 @@ import { DailyLogService } from '../services/dailyLogService';
 
 test('check-in updates actual spending for only that day, including retries and undo', async (t) => {
   const uid = 'check-in-test';
-  const planPath = `monthly_plans/${uid}_2026_12`;
-  const dayPath = `daily_logs/${uid}_2026_12_12`;
-  const nextDayPath = `daily_logs/${uid}_2026_12_13`;
+  const planPath = `users/${uid}/ledgers/0/plans/2026_12`;
+  const dayPath = `users/${uid}/ledgers/0/daily_logs/2026-12-12`;
+  const nextDayPath = `users/${uid}/ledgers/0/daily_logs/2026-12-13`;
   const breakfast = {
     id: 'meal',
     routineId: 'breakfast',

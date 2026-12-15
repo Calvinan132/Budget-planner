@@ -6,7 +6,7 @@ import '../services/offline_cache_service.dart';
 
 class AuthInterceptor extends Interceptor {
   final Dio _dio;
-  final int _financialGeneration = OfflineCacheService().financialChanges.value;
+  final int _financialGeneration = OfflineCacheService().cacheGeneration;
 
   AuthInterceptor(this._dio);
 
@@ -69,7 +69,7 @@ class AuthInterceptor extends Interceptor {
           () => version,
         );
         if (_currentUser?.uid != user.uid ||
-            _financialGeneration != cache.financialChanges.value ||
+            _financialGeneration != cache.cacheGeneration ||
             originalVersion != version) {
           handler.reject(_staleRequest(options));
           return;

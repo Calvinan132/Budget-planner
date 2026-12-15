@@ -12,7 +12,17 @@ class OfflineCacheService {
   static const String _keyDailyDate = 'offline_daily_date';
   static const String _keyCurrentPlan = 'offline_current_plan';
   static const String _keyPendingActions = 'offline_pending_actions';
+  static const String _keyCacheOwnerUid = 'offline_cache_owner_uid';
   static const savingsGoalsKey = 'budget_planner_savings_goals_v1';
+  static const List<String> _financialCacheKeys = [
+    _keyDailyExpenses,
+    _keyDailyDate,
+    _keyPiggySavings,
+    _keySavingsGoal,
+    _keyCurrentPlan,
+    _keyPendingActions,
+    savingsGoalsKey,
+  ];
   static const financialVersionHeader = 'x-financial-data-version';
   static const _initialFinancialVersion = '0';
 
@@ -22,6 +32,9 @@ class OfflineCacheService {
 
   Future<void> _queueLock = Future.value();
   final financialChanges = ValueNotifier<int>(0);
+  int _sessionGeneration = 0;
+
+  int get cacheGeneration => financialChanges.value + _sessionGeneration;
 
   /// Cache today's expenses and balance
   Future<void> cacheTodayData({
@@ -92,9 +105,9 @@ class OfflineCacheService {
     int? generation,
     Future<void> Function(SharedPreferences) write,
   ) {
-    final savedGeneration = generation ?? financialChanges.value;
+    final savedGeneration = generation ?? cacheGeneration;
     _queueLock = _queueLock.then((_) async {
-      if (savedGeneration != financialChanges.value) return;
+      if (savedGeneration != cacheGeneration) return;
       try {
         await write(await SharedPreferences.getInstance());
       } catch (error) {
@@ -120,11 +133,11 @@ class OfflineCacheService {
   /// Enqueue an action to be synchronized when back online (serialized to avoid race conditions)
   Future<bool> addPendingAction(Map<String, dynamic> action,
       {int? generation}) {
-    final savedGeneration = generation ?? financialChanges.value;
+    final savedGeneration = generation ?? cacheGeneration;
     final entry = Map<String, dynamic>.from(action)
       ..['createdAt'] = DateTime.now().toIso8601String();
     final write = _queueLock.then((_) async {
-      if (savedGeneration != financialChanges.value) return false;
+      if (savedGeneration != cacheGeneration) return false;
       try {
         final prefs = await SharedPreferences.getInstance();
         final actions = await getPendingActions();
@@ -161,15 +174,7 @@ class OfflineCacheService {
       if (current == received) return true;
       if (current != expected) return false;
 
-      for (final cacheKey in [
-        _keyDailyExpenses,
-        _keyDailyDate,
-        _keyPiggySavings,
-        _keySavingsGoal,
-        _keyCurrentPlan,
-        _keyPendingActions,
-        savingsGoalsKey,
-      ]) {
+      for (final cacheKey in _financialCacheKeys) {
         if (prefs.containsKey(cacheKey) && !await prefs.remove(cacheKey)) {
           throw StateError('Could not clear financial data');
         }
@@ -185,6 +190,60 @@ class OfflineCacheService {
     return update;
   }
 
+  /// Clear cached financial data on sign-out while serializing with pending
+  /// writes and rejecting any stale in-flight writes from the previous account.
+  /// Device-level preferences (theme, FCM setting) and per-uid financial
+  /// versions are preserved.
+  Future<void> clearSessionCache() {
+    _sessionGeneration++;
+    final clear = _queueLock.then((_) async {
+      final prefs = await SharedPreferences.getInstance();
+      for (final cacheKey in [..._financialCacheKeys, _keyCacheOwnerUid]) {
+        await prefs.remove(cacheKey);
+      }
+    });
+    _queueLock =
+        clear.then<void>((_) {}, onError: (Object _, StackTrace __) {});
+    return clear;
+  }
+
+  /// Ensures local financial cache belongs to [uid]. If cached data belongs to
+  /// a different account, bumps the session generation and clears it.
+  Future<void> ensureCacheOwner(String uid) {
+    final check = _queueLock.then((_) async {
+      final prefs = await SharedPreferences.getInstance();
+      final owner = prefs.getString(_keyCacheOwnerUid);
+      var belongsToAnotherUser = owner != null && owner != uid;
+      if (!belongsToAnotherUser && owner == null) {
+        final planJson = prefs.getString(_keyCurrentPlan);
+        if (planJson != null) {
+          try {
+            final decoded = jsonDecode(planJson);
+            final id = decoded is Map ? decoded['id'] as String? : null;
+            if (id != null &&
+                id.isNotEmpty &&
+                !id.startsWith('${uid}_') &&
+                !id.startsWith('$uid~')) {
+              belongsToAnotherUser = true;
+            }
+          } catch (_) {
+            belongsToAnotherUser = true;
+          }
+        }
+      }
+      if (belongsToAnotherUser) {
+        _sessionGeneration++;
+        for (final cacheKey in _financialCacheKeys) {
+          await prefs.remove(cacheKey);
+        }
+      }
+      await prefs.setString(_keyCacheOwnerUid, uid);
+    });
+    _queueLock =
+        check.then<void>((_) {}, onError: (Object _, StackTrace __) {});
+    return check;
+  }
+
   /// Get all pending offline actions
   Future<List<Map<String, dynamic>>> getPendingActions() async {
     try {
@@ -198,9 +257,12 @@ class OfflineCacheService {
     }
   }
 
-  Future<void> removeSyncedActions(List<Map<String, dynamic>> synced) {
+  Future<void> removeSyncedActions(List<Map<String, dynamic>> synced,
+      {int? generation}) {
+    final savedGeneration = generation ?? cacheGeneration;
     final savedActions = synced.map(jsonEncode).toSet();
     _queueLock = _queueLock.then((_) async {
+      if (savedGeneration != cacheGeneration) return;
       try {
         final prefs = await SharedPreferences.getInstance();
         final actions = await getPendingActions();

@@ -14,7 +14,7 @@ enum CheckInSaveResult { saved, queued, rejected }
 class DailyCheckInService {
   final DioClient _dioClient;
   final OfflineCacheService _cacheService = OfflineCacheService();
-  final int _financialGeneration = OfflineCacheService().financialChanges.value;
+  final int _financialGeneration = OfflineCacheService().cacheGeneration;
 
   DailyCheckInService(this._dioClient);
 
@@ -157,7 +157,7 @@ class DailyCheckInService {
     double? actualAmount,
     String? expectedStatus,
   }) async {
-    if (_financialGeneration != _cacheService.financialChanges.value) {
+    if (_financialGeneration != _cacheService.cacheGeneration) {
       return CheckInSaveResult.rejected;
     }
     final action = <String, dynamic>{
@@ -170,7 +170,7 @@ class DailyCheckInService {
     };
 
     await syncPendingActions();
-    if (_financialGeneration != _cacheService.financialChanges.value) {
+    if (_financialGeneration != _cacheService.cacheGeneration) {
       return CheckInSaveResult.rejected;
     }
     final queued = await _cacheService.getPendingActions();
@@ -301,7 +301,7 @@ class DailyCheckInService {
     final synced = <Map<String, dynamic>>[];
     final blockedCheckIns = <(Object?, Object?)>{};
     for (final action in actions) {
-      if (_financialGeneration != _cacheService.financialChanges.value) return;
+      if (_financialGeneration != _cacheService.cacheGeneration) return;
       final checkIn = action['type'] == 'check_in';
       if (checkIn && blockedCheckIns.contains(_checkInKey(action))) continue;
       bool success = false;
@@ -360,6 +360,11 @@ class DailyCheckInService {
       }
     }
 
-    if (synced.isNotEmpty) await _cacheService.removeSyncedActions(synced);
+    if (synced.isNotEmpty) {
+      await _cacheService.removeSyncedActions(
+        synced,
+        generation: _financialGeneration,
+      );
+    }
   }
 }

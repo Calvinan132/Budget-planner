@@ -4,22 +4,24 @@ import { MonthlyPlan } from '../models/plan.model';
 import { DailyLog } from '../models/dailyLog.model';
 import { PlanService } from './planService';
 import { inMemoryDb } from '../config/inMemoryDb';
-import { db } from '../config/firebase';
-
-const PLANS_COLLECTION = 'monthly_plans';
-const DAILY_LOGS_COLLECTION = 'daily_logs';
+import { dailyLogsCollection, planDocRef } from '../config/firestorePaths';
 
 export class ReportService {
   /**
    * Lấy kế hoạch của một tháng từ Firestore (chính), fallback về inMemoryDb nếu lỗi mạng.
    */
-  private static async getPlanDoc(planDocId: string): Promise<MonthlyPlan | undefined> {
+  private static async getPlanDoc(
+    userId: string,
+    year: number,
+    month: number
+  ): Promise<MonthlyPlan | undefined> {
+    const planDocId = PlanService.getPlanDocId(userId, year, month);
     // ⚡ SHORT-CIRCUIT: inMemoryDb trước (tránh Firestore timeout)
     if (inMemoryDb.plans[planDocId]) {
       return inMemoryDb.plans[planDocId] as MonthlyPlan;
     }
     try {
-      const docSnap = await db.collection(PLANS_COLLECTION).doc(planDocId).get();
+      const docSnap = await planDocRef(userId, year, month).get();
       if (docSnap.exists) {
         const plan = docSnap.data() as MonthlyPlan;
         inMemoryDb.plans[planDocId] = plan;
@@ -32,9 +34,8 @@ export class ReportService {
   }
 
   /**
-   * Lấy toàn bộ daily_logs của một khoảng ngày từ Firestore (chính).
-   * Chỉ filter theo userId (dùng index tự động của Firestore) rồi lọc khoảng ngày trong bộ nhớ,
-   * tránh yêu cầu composite index khi chưa deploy firestore.indexes.json.
+   * Lấy daily_logs của một khoảng ngày từ subcollection của đúng user/version.
+   * Chỉ đọc đúng các document trong khoảng ngày [startDate, endDate] mà không cần composite index.
    */
   private static async getLogsForUserInRange(
     userId: string,
@@ -48,12 +49,12 @@ export class ReportService {
       ) as DailyLog[];
     }
     try {
-      const snap = await db.collection(DAILY_LOGS_COLLECTION).where('userId', '==', userId).get();
-      const logs = snap.docs
-        .map((d) => d.data() as DailyLog)
-        .filter((log) => log.date >= startDate && log.date <= endDate)
-        .sort((a, b) => a.date.localeCompare(b.date));
-      return logs;
+      const snap = await dailyLogsCollection(userId)
+        .where('date', '>=', startDate)
+        .where('date', '<=', endDate)
+        .orderBy('date', 'asc')
+        .get();
+      return snap.docs.map((d) => d.data() as DailyLog);
     } catch (err) {
       console.warn('[ReportService] Firestore getLogsForUserInRange failed, fallback to inMemoryDb:', err);
       return Object.values(inMemoryDb.dailyLogs).filter(
@@ -81,7 +82,7 @@ export class ReportService {
       } catch (_) {}
     }
 
-    const plan = await this.getPlanDoc(planDocId);
+    const plan = await this.getPlanDoc(userId, targetYear, targetMonth);
 
     let totalPlanned = 0;
     let actualSpent = 0;

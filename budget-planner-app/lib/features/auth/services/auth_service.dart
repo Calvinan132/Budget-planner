@@ -4,7 +4,6 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:google_sign_in/google_sign_in.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/constants/api_endpoints.dart';
 import '../../../core/network/dio_client.dart';
@@ -283,7 +282,6 @@ class AuthService {
     ]) {
       await storage.delete(key: key);
     }
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.clear();
+    await OfflineCacheService().clearSessionCache();
   }
 }

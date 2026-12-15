@@ -17,7 +17,7 @@ export const sendCheckInPushNotifications = async (): Promise<void> => {
 
   try {
     // 1. Fetch daily logs for today
-    const logsSnapshot = await db.collection(DAILY_LOGS_COLLECTION).where('date', '==', todayStr).get();
+    const logsSnapshot = await db.collectionGroup(DAILY_LOGS_COLLECTION).where('date', '==', todayStr).get();
 
     if (logsSnapshot.empty) {
       console.log('[Cron Job] No daily logs found for today.');
@@ -99,7 +99,7 @@ export const autoResolvePendingDailyItems = async (): Promise<void> => {
   console.log(`[Midnight Job] Auto-resolving pending items for: ${todayStr}`);
 
   try {
-    const logsSnapshot = await db.collection(DAILY_LOGS_COLLECTION).where('date', '==', todayStr).get();
+    const logsSnapshot = await db.collectionGroup(DAILY_LOGS_COLLECTION).where('date', '==', todayStr).get();
     if (logsSnapshot.empty) return;
 
     const writer = db.bulkWriter();

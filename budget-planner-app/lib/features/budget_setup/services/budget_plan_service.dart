@@ -1,4 +1,6 @@
 import 'package:dio/dio.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 import '../../../core/constants/api_endpoints.dart';
 import '../../../core/network/dio_client.dart';
@@ -9,7 +11,7 @@ import '../../../models/budget_plan_model.dart';
 class BudgetPlanService {
   final DioClient _dioClient;
   final OfflineCacheService _cacheService = OfflineCacheService();
-  final int _financialGeneration = OfflineCacheService().financialChanges.value;
+  final int _financialGeneration = OfflineCacheService().cacheGeneration;
 
   BudgetPlanService(this._dioClient);
 
@@ -50,7 +52,10 @@ class BudgetPlanService {
     } catch (e) {
       debugPrint(
           '[BudgetPlanService] Error fetching plan, checking offline cache: $e');
-      return await _cacheService.getCachedCurrentPlan();
+      final uid =
+          Firebase.apps.isEmpty ? null : FirebaseAuth.instance.currentUser?.uid;
+      if (uid == null) return null;
+      return await getCachedPlanForUser(uid);
     }
   }
 

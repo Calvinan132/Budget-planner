@@ -39,7 +39,7 @@ class SavingsGoalsState {
 class SavingsGoalsController extends StateNotifier<SavingsGoalsState> {
   static const _storageKey = OfflineCacheService.savingsGoalsKey;
   final DioClient _dioClient;
-  final int _financialGeneration = OfflineCacheService().financialChanges.value;
+  final int _financialGeneration = OfflineCacheService().cacheGeneration;
 
   SavingsGoalsController(this._dioClient)
       : super(const SavingsGoalsState(isLoading: true)) {
@@ -104,7 +104,7 @@ class SavingsGoalsController extends StateNotifier<SavingsGoalsState> {
 
   Future<void> _syncRemote(List<SavingsGoalModel> goals) async {
     if (!mounted ||
-        _financialGeneration != OfflineCacheService().financialChanges.value)
+        _financialGeneration != OfflineCacheService().cacheGeneration)
       return;
     try {
       await _dioClient.dio.put(

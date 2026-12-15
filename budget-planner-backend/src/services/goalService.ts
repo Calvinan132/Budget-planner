@@ -1,13 +1,11 @@
-import { db } from '../config/firebase';
+import { savingsGoalsDocRef } from '../config/firestorePaths';
 import { inMemoryDb } from '../config/inMemoryDb';
 import { SavingsGoalItem } from '../models/goal.model';
-
-const GOALS_COLLECTION = 'savings_goals';
 
 export class GoalService {
   public static async getGoals(userId: string): Promise<SavingsGoalItem[]> {
     try {
-      const doc = await db.collection(GOALS_COLLECTION).doc(userId).get();
+      const doc = await savingsGoalsDocRef(userId).get();
       if (doc.exists) {
         const data = doc.data();
         const goals = Array.isArray(data?.goals) ? (data.goals as SavingsGoalItem[]) : [];
@@ -26,7 +24,7 @@ export class GoalService {
     inMemoryDb.goals[userId] = goals;
 
     try {
-      await db.collection(GOALS_COLLECTION).doc(userId).set(
+      await savingsGoalsDocRef(userId).set(
         {
           userId,
           goals,

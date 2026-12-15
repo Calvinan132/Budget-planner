@@ -1,9 +1,11 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/network/dio_client.dart';
+import '../../../core/services/offline_cache_service.dart';
 import '../../../models/user_model.dart';
 import '../services/auth_service.dart';
 
 final dioClientProvider = Provider<DioClient>((ref) {
+  ref.watch(authControllerProvider.select((state) => state.user?.uid));
   final client = DioClient();
   ref.onDispose(() => client.dio.close(force: true));
   return client;
@@ -62,6 +64,7 @@ class AuthController extends StateNotifier<AuthState> {
     state = state.copyWith(isLoading: true, errorMessage: null);
     try {
       final user = await _authService.signInWithPassword(identifier, password);
+      await OfflineCacheService().ensureCacheOwner(user.uid);
       state = state.copyWith(user: user, isLoading: false);
       return true;
     } catch (e) {
@@ -77,6 +80,7 @@ class AuthController extends StateNotifier<AuthState> {
     try {
       final user =
           await _authService.signUpWithEmail(email, password, displayName);
+      await OfflineCacheService().ensureCacheOwner(user.uid);
       state = state.copyWith(user: user, isLoading: false);
       return true;
     } catch (e) {
@@ -91,6 +95,7 @@ class AuthController extends StateNotifier<AuthState> {
     try {
       final user = await _authService.signInWithGoogle();
       if (user != null) {
+        await OfflineCacheService().ensureCacheOwner(user.uid);
         state = state.copyWith(user: user, isLoading: false);
         return true;
       }

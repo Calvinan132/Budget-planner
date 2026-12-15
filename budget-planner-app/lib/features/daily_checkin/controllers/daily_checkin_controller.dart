@@ -56,7 +56,7 @@ class DailyHomeState {
 class DailyCheckInController extends StateNotifier<DailyHomeState> {
   final DailyCheckInService _service;
   final OfflineCacheService _cacheService = OfflineCacheService();
-  final int _financialGeneration = OfflineCacheService().financialChanges.value;
+  final int _financialGeneration = OfflineCacheService().cacheGeneration;
   final Ref _ref;
   Future<void> _checkInWrites = Future.value();
   int _loadSequence = 0;

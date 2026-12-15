@@ -72,7 +72,6 @@ class _AuthGateScreenState extends ConsumerState<AuthGateScreen>
     });
     final auth = ref.read(authControllerProvider.notifier);
     final service = ref.read(authServiceProvider);
-    final planService = ref.read(budgetPlanServiceProvider);
     try {
       final user = await auth.tryAutoLogin();
       if (!mounted) return;
@@ -105,6 +104,7 @@ class _AuthGateScreenState extends ConsumerState<AuthGateScreen>
       setState(() => _showVerification = false);
       try {
         await auth.syncCurrentUser(user);
+        final planService = ref.read(budgetPlanServiceProvider);
         final plan = await planService.fetchCurrentPlan();
         if (mounted) {
           Navigator.pushReplacementNamed(
@@ -147,7 +147,9 @@ class _AuthGateScreenState extends ConsumerState<AuthGateScreen>
         if (connectionFailed ||
             firebaseCode == 'network-request-failed' ||
             status == 503) {
-          final cachedPlan = await planService.getCachedPlanForUser(user.uid);
+          final cachedPlan = await ref
+              .read(budgetPlanServiceProvider)
+              .getCachedPlanForUser(user.uid);
           if (cachedPlan != null) {
             if (mounted) Navigator.pushReplacementNamed(context, '/home');
             return;
