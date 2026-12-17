@@ -2,8 +2,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Transaction } from 'firebase-admin/firestore';
 import { db } from '../config/firebase';
+import { inMemoryDb } from '../config/inMemoryDb';
 import { checkInStatusSchema } from '../models/dailyLog.model';
 import { DailyLogService } from '../services/dailyLogService';
+import { PlanService } from '../services/planService';
 
 test('check-in updates actual spending for only that day, including retries and undo', async (t) => {
   const uid = 'check-in-test';
@@ -77,4 +79,67 @@ test('check-in updates actual spending for only that day, including retries and 
   );
   assert.equal(documents.get(planPath)?.actualSpent, 0);
   assert.equal(transaction.mock.callCount(), 8);
+});
+
+test('getTodayLog skips days before startDay and populates startDay after plan creation', async (t) => {
+  const uid = 'new-plan-user';
+  const stored = new Map<string, Record<string, unknown>>();
+  let activePlan: Record<string, unknown> | undefined;
+
+  const makeCollection = (prefix: string): Record<string, unknown> => ({
+    doc: (id: string) => {
+      const fullPath = `${prefix}/${id}`;
+      return {
+        path: fullPath,
+        get: async () => ({
+          exists: stored.has(fullPath),
+          data: () => stored.get(fullPath),
+        }),
+        set: async (data: Record<string, unknown>) => {
+          stored.set(fullPath, data);
+        },
+        collection: (sub: string) => makeCollection(fullPath + '/' + sub),
+      };
+    },
+  });
+
+  t.mock.method(db, 'collection', (name: string) => makeCollection(name));
+  t.mock.method(PlanService, 'getCurrentPlan', async () => {
+    if (!activePlan) throw new Error('Not found');
+    return activePlan as any;
+  });
+  t.after(() => {
+    delete inMemoryDb.dailyLogs[`${uid}_2026_12_15`];
+    delete inMemoryDb.dailyLogs[`${uid}_2026_12_14`];
+  });
+
+  // 1. Before plan is created, today returns empty and is NOT persisted
+  const beforePlan = await DailyLogService.getTodayLog(uid, '2026-12-15');
+  assert.equal(beforePlan.items.length, 0);
+  assert.equal(stored.has(`users/${uid}/ledgers/0/daily_logs/2026-12-15`), false);
+
+  // 2. Plan is created starting on day 15
+  activePlan = {
+    id: `${uid}_2026_12`,
+    userId: uid,
+    month: 12,
+    year: 2026,
+    startDay: 15,
+    activeDays: 17,
+    dailyRoutines: [{ id: 'r1', name: 'Ăn trưa', amount: 45000, category: 'food' }],
+    weeklyRoutines: [],
+    monthlyFixed: [],
+  };
+
+  // 3. Day before startDay (Dec 14) must NOT generate planned routines
+  const beforeStartDay = await DailyLogService.getTodayLog(uid, '2026-12-14');
+  assert.equal(beforeStartDay.items.length, 0);
+  assert.equal(stored.has(`users/${uid}/ledgers/0/daily_logs/2026-12-14`), false);
+
+  // 4. Start day (Dec 15) generates and persists the planned routines
+  const onStartDay = await DailyLogService.getTodayLog(uid, '2026-12-15');
+  assert.equal(onStartDay.items.length, 1);
+  assert.equal(onStartDay.items[0]?.name, 'Ăn trưa');
+  assert.equal(onStartDay.items[0]?.category, 'food');
+  assert.equal(stored.has(`users/${uid}/ledgers/0/daily_logs/2026-12-15`), true);
 });

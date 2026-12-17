@@ -65,33 +65,92 @@ export class DailyLogService {
     return `${userId}_${sanitizedDate}`;
   }
 
+  private static buildItemsFromPlan(plan: MonthlyPlan): DailyCheckInItem[] {
+    const items: DailyCheckInItem[] = [];
+    plan.dailyRoutines.forEach((routine: any) => {
+      items.push({
+        id: uuidv4(),
+        routineId: routine.id,
+        name: routine.name,
+        amount: routine.amount,
+        ...(routine.category ? { category: routine.category } : {}),
+        type: 'daily',
+        status: 'pending',
+      });
+    });
+
+    plan.weeklyRoutines.forEach((routine: any) => {
+      items.push({
+        id: uuidv4(),
+        routineId: routine.id,
+        name: routine.name,
+        amount: routine.amount,
+        ...(routine.category ? { category: routine.category } : {}),
+        type: 'weekly',
+        status: 'pending',
+      });
+    });
+    return items;
+  }
+
+  private static isDateActiveForPlan(dt: DateTime, plan: MonthlyPlan | undefined): plan is MonthlyPlan {
+    if (!plan) return false;
+    const startDay = plan.startDay && plan.startDay > 0 ? plan.startDay : 1;
+    return dt.day >= startDay;
+  }
+
+  private static async backfillEmptyLogIfNeeded(
+    userId: string,
+    dateStr: string,
+    docId: string,
+    dt: DateTime,
+    existing: DailyLog,
+  ): Promise<DailyLog> {
+    if (existing.items.length > 0) return existing;
+
+    let plan: MonthlyPlan | undefined;
+    try {
+      plan = await PlanService.getCurrentPlan(userId, dt.month, dt.year);
+    } catch (_) {
+      return existing;
+    }
+
+    if (!this.isDateActiveForPlan(dt, plan)) return existing;
+    const items = this.buildItemsFromPlan(plan);
+    if (items.length === 0) return existing;
+
+    const updated: DailyLog = {
+      ...existing,
+      items,
+      updatedAt: new Date().toISOString(),
+    };
+    inMemoryDb.dailyLogs[docId] = updated;
+    try {
+      await dailyLogDocRef(userId, dateStr).set(updated, { merge: true });
+    } catch (err) {
+      console.warn('[DailyLogService] Firestore backfill today log failed:', err);
+    }
+    return updated;
+  }
+
   public static async getTodayLog(userId: string, targetDate?: string): Promise<DailyLog> {
     const dateStr = targetDate || DateTime.now().setZone('Asia/Ho_Chi_Minh').toISODate()!;
     const docId = this.getDailyLogDocId(userId, dateStr);
+    const dt = DateTime.fromISO(dateStr);
 
-    // ⚡ SHORT-CIRCUIT: Có trong inMemoryDb rồi thì trả về ngay (tránh Firestore timeout)
+    // ⚡ SHORT-CIRCUIT: Có trong inMemoryDb rồi thì trả về ngay (tự bổ sung nếu trước đó bị lưu rỗng)
     if (inMemoryDb.dailyLogs[docId]) {
-      return inMemoryDb.dailyLogs[docId];
+      return this.backfillEmptyLogIfNeeded(userId, dateStr, docId, dt, inMemoryDb.dailyLogs[docId]);
     }
 
     // ⚡ SHORT-CIRCUIT: Với dev_user_monitor, tạo luôn daily log mẫu mà không gọi Firestore
     if (userId === 'dev_user_monitor') {
-      const dt = DateTime.fromISO(dateStr);
       let plan: MonthlyPlan | undefined;
       try {
         plan = await PlanService.getCurrentPlan(userId, dt.month, dt.year);
       } catch (_) {}
 
-      const items: DailyCheckInItem[] = [];
-      if (plan) {
-        plan.dailyRoutines.forEach((routine: any) => {
-          items.push({ id: uuidv4(), routineId: routine.id, name: routine.name, amount: routine.amount, type: 'daily', status: 'pending' });
-        });
-        plan.weeklyRoutines.forEach((routine: any) => {
-          items.push({ id: uuidv4(), routineId: routine.id, name: routine.name, amount: routine.amount, type: 'weekly', status: 'pending' });
-        });
-      }
-
+      const items = this.isDateActiveForPlan(dt, plan) ? this.buildItemsFromPlan(plan) : [];
       const now = new Date().toISOString();
       const newLog: DailyLog = { id: docId, userId, date: dateStr, items, unexpectedExpenses: [], createdAt: now, updatedAt: now };
       inMemoryDb.dailyLogs[docId] = newLog;
@@ -104,14 +163,13 @@ export class DailyLogService {
       if (logDoc.exists) {
         const log = logDoc.data() as DailyLog;
         inMemoryDb.dailyLogs[docId] = log;
-        return log;
+        return this.backfillEmptyLogIfNeeded(userId, dateStr, docId, dt, log);
       }
     } catch (err) {
       console.warn('[DailyLogService] Firestore getTodayLog failed, trying inMemoryDb:', err);
     }
 
-    // 2. Not exists: generate from MonthlyPlan
-    const dt = DateTime.fromISO(dateStr);
+    // 2. Not exists: generate from MonthlyPlan (only if plan exists and date >= plan.startDay)
     let plan: MonthlyPlan | undefined;
     try {
       plan = await PlanService.getCurrentPlan(userId, dt.month, dt.year);
@@ -119,34 +177,21 @@ export class DailyLogService {
       // Plan might not exist yet
     }
 
-    const items: DailyCheckInItem[] = [];
-    if (plan) {
-      plan.dailyRoutines.forEach((routine: any) => {
-        items.push({
-          id: uuidv4(),
-          routineId: routine.id,
-          name: routine.name,
-          amount: routine.amount,
-          ...(routine.category ? { category: routine.category } : {}),
-          type: 'daily',
-          status: 'pending',
-        });
-      });
-
-      plan.weeklyRoutines.forEach((routine: any) => {
-        items.push({
-          id: uuidv4(),
-          routineId: routine.id,
-          name: routine.name,
-          amount: routine.amount,
-          ...(routine.category ? { category: routine.category } : {}),
-          type: 'weekly',
-          status: 'pending',
-        });
-      });
+    const now = new Date().toISOString();
+    if (!this.isDateActiveForPlan(dt, plan)) {
+      // Do NOT persist an empty log before a plan exists or before plan.startDay
+      return {
+        id: docId,
+        userId,
+        date: dateStr,
+        items: [],
+        unexpectedExpenses: [],
+        createdAt: now,
+        updatedAt: now,
+      };
     }
 
-    const now = new Date().toISOString();
+    const items = this.buildItemsFromPlan(plan);
     const newLog: DailyLog = {
       id: docId,
       userId,
